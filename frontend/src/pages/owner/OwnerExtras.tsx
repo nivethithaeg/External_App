@@ -151,7 +151,7 @@ export function OwnerSyncPage() {
         return (<Card className="space-y-2 p-5"><h2 className="text-xl font-bold">3. Bookings made on JusGo</h2>
           <p className="text-sm text-muted">A slot booked on JusGo (walk-in, phone or another app) is closed here as <b>Booked on JusGo</b>. PlaynX checks JusGo every few seconds, and every minute compares all busy times.</p>
           <p role="status" className={cx('rounded-xl px-3 py-2 text-sm', !s.configured ? 'bg-warn/10' : ok ? 'bg-ok/10' : 'bg-danger/10')}>
-            {!s.configured ? <>Not running: the JusGo API key is not set on the PlaynX server (<code>JUSGO_API_KEY</code>). Ask your PlaynX admin.</>
+            {!s.configured ? <>Not running: the JusGo API key is not set on the PlaynX server. Ask your PlaynX admin.</>
               : ok ? <>Working. Last checked {fmtDateTime(s.lastPollAt!)}{s.lastReconcileAt ? <>; busy times compared {fmtDateTime(s.lastReconcileAt)}</> : null}.</>
               : <>Not working{s.lastError ? <>: <code>{s.lastError}</code></> : ' yet'}{s.lastErrorAt ? <> ({fmtDateTime(s.lastErrorAt)})</> : null}.</>}</p>
         </Card>); })()}
