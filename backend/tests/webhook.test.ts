@@ -34,6 +34,9 @@ describe('Razorpay webhook', () => {
     expect(replay.body.duplicate).toBe(true);
     expect(await notes(c.id)).toBe(1);
     expect((await env.db.query('SELECT status, method FROM payments WHERE razorpay_order_id=$1', [booking.body.order.id])).rows[0]).toMatchObject({ status: 'captured', method: 'upi' });
+    const who = (await env.db.query('SELECT p.payer_id, p.payer_name, u.full_name FROM payments p JOIN users u ON u.id=$2 WHERE p.razorpay_order_id=$1', [booking.body.order.id, c.id])).rows[0];
+    expect(who).toMatchObject({ payer_id: c.id, payer_name: who.full_name }); // the customer is the payer, by id and by name
+    expect(who.payer_name).toBeTruthy();
   });
 
   it('a new event id for an already-captured payment is still safe (idempotent confirm)', async () => {

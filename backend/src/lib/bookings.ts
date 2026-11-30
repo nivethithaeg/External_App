@@ -123,7 +123,7 @@ export async function createBooking(ctx: Ctx, user: AuthUser, input: { lockId: s
   try {
     const order = await ctx.gateway.createOrder(created.cardDue, created.reference);
     await ctx.db.query(
-      `INSERT INTO payments (booking_id, razorpay_order_id, amount, currency) VALUES ($1,$2,$3,$4)`,
+      `INSERT INTO payments (booking_id, razorpay_order_id, amount, currency, payer_id) SELECT $1,$2,$3,$4, customer_id FROM bookings WHERE id=$1`, // the customer pays
       [created.bookingId, order.id, created.cardDue, order.currency]);
     return {
       bookingId: created.bookingId, reference: created.reference, total: created.total, walletUsed: created.walletUse, cardDue: created.cardDue, advance: created.advance, payAtVenue: created.advance != null ? round2(created.total - created.advance) : 0,
@@ -199,7 +199,7 @@ export async function createSeries(ctx: Ctx, user: AuthUser, input: { areaId: st
   if (created.free) { await afterSeriesConfirmed(ctx, created.series); return { seriesId: created.series, bookingId: created.anchor, bookings: created.bookings, total: created.grand, walletUsed: created.walletUse, cardDue: 0, order: null }; }
   try {
     const order = await ctx.gateway.createOrder(created.cardDue, created.bookings[0].reference);
-    await ctx.db.query(`INSERT INTO payments (booking_id, razorpay_order_id, amount, currency) VALUES ($1,$2,$3,$4)`, [created.anchor, order.id, created.cardDue, order.currency]);
+    await ctx.db.query(`INSERT INTO payments (booking_id, razorpay_order_id, amount, currency, payer_id) SELECT $1,$2,$3,$4, customer_id FROM bookings WHERE id=$1`, [created.anchor, order.id, created.cardDue, order.currency]); // the customer pays
     return { seriesId: created.series, bookingId: created.anchor, bookings: created.bookings, total: created.grand, walletUsed: created.walletUse, cardDue: created.cardDue, order: { id: order.id, amount: order.amount, currency: order.currency, keyId: ctx.gateway.keyId() } };
   } catch (e) {
     await ctx.db.tx(async (q) => { // the payment order could not be made: free every week and hand the wallet money back
