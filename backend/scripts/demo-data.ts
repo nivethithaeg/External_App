@@ -25,7 +25,7 @@ export async function seedDemo(db: Db, password = 'PlaynX@12345') {
       `INSERT INTO venues (owner_id, name, description, address, city, state, lat, lng, status, contact_phone, cancellation_hours)
        VALUES ($1,$2,$3,$4,$5,'Karnataka',$6,$7,'approved','+919800000001',12) RETURNING id`,
       [owner.id, v.name, `${v.name}: well-maintained surface, floodlit evenings and friendly staff.`, v.address, v.city, v.lat, v.lng])).rows[0].id;
-    for (const f of facilities.slice(0, 6)) await db.query('INSERT INTO venue_facilities VALUES ($1,$2)', [vid, f]);
+    for (const f of facilities.slice(0, 6)) await db.query('INSERT INTO venue_facilities (venue_id, facility_id) VALUES ($1,$2)', [vid, f]);
     for (const [name, sp, day, eve] of v.areas) {
       const aid = (await db.query(`INSERT INTO playing_areas (venue_id, name, slot_minutes, min_duration_minutes, max_duration_minutes, capacity) VALUES ($1,$2,60,60,180,14) RETURNING id`, [vid, name])).rows[0].id;
       for (const s of sp) await db.query('INSERT INTO area_sports VALUES ($1,$2)', [aid, sports[s]]);
