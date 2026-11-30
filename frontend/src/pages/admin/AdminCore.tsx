@@ -274,8 +274,12 @@ export function AdminVenues() {
 export function AdminBookings() {
   const { toast } = useToast(); const qc = useQueryClient();
   const [f, setF] = useState({ status: '', q: '', from: '', to: '' }); const [cancel, setCancel] = useState<any>(null); const [reason, setReason] = useState('');
+  const [rfMode, setRfMode] = useState<'full' | 'part'>('full'); const [rfAmount, setRfAmount] = useState(''); // refund all that was paid online, or a part
+  const paidOnline = Number(cancel?.paid_online ?? 0); const partOk = Number(rfAmount) > 0 && Number(rfAmount) <= paidOnline;
+  const closeCancel = () => { setCancel(null); setReason(''); setRfMode('full'); setRfAmount(''); };
   const q = useQuery({ queryKey: ['admin-bookings', f], queryFn: () => get<{ bookings: any[]; total: number }>('/admin/bookings', { ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== '')), limit: 100 }) /* empty dates are not sent: the server only accepts real dates */ });
-  const cx = useMutation({ mutationFn: () => post(`/admin/bookings/${cancel.id}/cancel`, { reason }), onSuccess: () => { setCancel(null); setReason(''); qc.invalidateQueries({ queryKey: ['admin-bookings'] }); toast('Booking cancelled & refunded'); }, onError: (e) => toast(apiError(e), 'error') });
+  const cx = useMutation({ mutationFn: () => post<any>(`/admin/bookings/${cancel.id}/cancel`, { reason, ...(rfMode === 'part' && paidOnline > 0 ? { amount: Number(rfAmount) } : {}) }),
+    onSuccess: (r: any) => { closeCancel(); qc.invalidateQueries({ queryKey: ['admin-bookings'] }); toast(r?.refundAmount > 0 ? `Booking cancelled. ${money(r.refundAmount)} refunded.` : 'Booking cancelled'); }, onError: (e) => toast(apiError(e), 'error') });
   return (
     <div><PageHeader title="Bookings" subtitle="All bookings across venues" />
       <div className="mb-4 grid gap-3 sm:grid-cols-4"><Input label="Search" placeholder="Reference, email, venue" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} /><Select label="Status" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}><option value="">All</option>{['confirmed', 'completed', 'pending', 'cancelled', 'expired'].map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}</Select><Input label="From" type="date" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /><Input label="To" type="date" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></div>
@@ -284,8 +288,14 @@ export function AdminBookings() {
         { key: 'venue_name', header: 'Venue', render: (b) => <div>{b.venue_name}<div className="text-xs text-muted">{b.area_name}</div></div> }, { key: 'when', header: 'When', watch: (b) => [b.starts_at, b.ends_at], render: (b) => <span className="text-xs">{fmtRange(b.starts_at, b.ends_at)}</span> },
         { key: 'total', header: 'Total', render: (b) => money(b.total) }, { key: 'commission_amount', header: 'Commission', render: (b) => money(b.commission_amount) }, { key: 'status', header: 'Status', render: (b) => <Badge status={b.status} /> },
         { key: 'a', header: '', render: (b) => ['confirmed'].includes(b.status) ? <Button variant="danger" className="!py-1" onClick={() => setCancel(b)}>Cancel</Button> : null }]} /></>)}</QueryBoundary>
-      <Modal open={!!cancel} onClose={() => setCancel(null)} title={`Cancel ${cancel?.reference ?? ''}`}><p className="mb-3 text-sm text-muted">The customer receives a full refund and both parties are notified. This is recorded in the audit log.</p><Textarea label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} />
-        <div className="mt-4 flex justify-end gap-2"><Button variant="ghost" onClick={() => setCancel(null)}>Back</Button><Button variant="danger" disabled={reason.trim().length < 3} loading={cx.isPending} onClick={() => cx.mutate()}>Cancel & refund</Button></div></Modal></div>
+      <Modal open={!!cancel} onClose={closeCancel} title={`Cancel ${cancel?.reference ?? ''}`}>
+        {paidOnline > 0 ? (<div className="mb-3 space-y-3 text-sm">
+          <p className="text-muted">Paid online: <b className="text-ink">{money(paidOnline)}</b>. Choose how much to refund to the customer. What is not refunded goes to the venue, less PlaynX's commission. Both parties are notified, and it is recorded in the audit log.</p>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Refund">{([['full', `Full refund (${money(paidOnline)})`], ['part', 'Part refund']] as const).map(([k, l]) => <label key={k} className={`chip cursor-pointer !px-3 !py-1.5 ${rfMode === k ? '!border-brand bg-brand/15 text-ink' : ''}`}><input type="radio" className="sr-only" name="admin-rf-mode" checked={rfMode === k} onChange={() => setRfMode(k)} />{l}</label>)}</div>
+          {rfMode === 'part' && <Input label="Amount to refund (₹)" type="number" min={1} max={paidOnline} step="0.01" value={rfAmount} onChange={(e) => setRfAmount(e.target.value)} error={rfAmount && !partOk ? `Enter an amount from ₹1 to ${money(paidOnline)}.` : undefined} hint={partOk ? `The venue keeps ${money(Math.round((paidOnline - Number(rfAmount)) * 100) / 100)}, less commission.` : undefined} />}
+        </div>) : <p className="mb-3 text-sm text-muted">Nothing was paid online for this booking, so there is nothing to refund. Both parties are notified.</p>}
+        <Textarea label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+        <div className="mt-4 flex justify-end gap-2"><Button variant="ghost" onClick={closeCancel}>Back</Button><Button variant="danger" disabled={reason.trim().length < 3 || (paidOnline > 0 && rfMode === 'part' && !partOk)} loading={cx.isPending} onClick={() => cx.mutate()}>{paidOnline > 0 ? (rfMode === 'part' && partOk ? `Cancel & refund ${money(Number(rfAmount))}` : rfMode === 'full' ? `Cancel & refund ${money(paidOnline)}` : 'Cancel & refund') : 'Cancel booking'}</Button></div></Modal></div>
   );
 }
 
