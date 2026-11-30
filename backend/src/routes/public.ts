@@ -115,7 +115,7 @@ export function publicRoutes(ctx: Ctx) {
       ctx.db.query("SELECT id, url, area_id FROM venue_images WHERE venue_id=$1 AND area_id IS NOT NULL AND kind='image' AND NOT is_pending ORDER BY sort_order", [id]),
     ]);
     const areaFrom = await areaFromPrices(ctx.db, areas.rows.map((a: any) => a.id));
-    const { owner_id, contact_phone2: _alt, ...pub } = v; // the second contact number is for the owner and PlaynX, not shown to customers
+    const { owner_id, owner_name: _owner, contact_phone2: _alt, ...pub } = v; // the owner and the second contact number are for PlaynX, not shown to customers
     const panorama = (await ctx.db.query("SELECT url FROM venue_images WHERE venue_id=$1 AND kind='panorama' AND NOT is_pending LIMIT 1", [id])).rows[0]?.url ?? null;
     res.json({ venue: { ...pub, panorama, images: images.rows, facilities: facilities.rows, is_favourite: !!fav.rows[0],
       // each area's "from" price: what a customer can really book

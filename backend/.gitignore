@@ -1,3 +1,6 @@
 
 # API keys kept locally, never committed
 jusgo_api_keys
+
+# database backups (personal data), never committed
+db-backups/
