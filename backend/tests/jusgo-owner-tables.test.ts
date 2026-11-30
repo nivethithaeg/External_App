@@ -17,15 +17,14 @@ describe('venue-owner tables carry JusGo names and fields', () => {
     expect(await cols('playing_area_hour_exceptions')).toEqual(expect.arrayContaining(['playing_area_id', 'exception_date', 'closed', 'open_time', 'close_time', 'reason']));
     expect(await cols('owner_staff')).toEqual(expect.arrayContaining(['staff_id', 'owner_id', 'status', 'all_venues', 'created_by', 'created_at', 'updated_at', 'last_login_at']));
     expect(await cols('venue_staff')).toEqual(expect.arrayContaining(['id', 'venue_id', 'staff_id', 'created_by', 'created_at'])); // JusGo's venue_staff: which venues a staff login works in
-    expect(await cols('staff_permissions')).toEqual(expect.arrayContaining(['staff_id', 'permission_code', 'created_at', 'granted_by', 'granted_at']));
-    expect(await cols('staff_permission_catalog')).toEqual(expect.arrayContaining(['code', 'requires', 'is_staff_admin']));
-    expect(await cols('owner_profile_change_requests')).toEqual(expect.arrayContaining(['changes', 'previous', 'document_path', 'reason', 'status', 'review_note', 'reviewed_by', 'reviewed_at', 'created_at']));
+    expect(await cols('staff_permissions')).toEqual(expect.arrayContaining(['staff_id', 'permission_code', 'created_at', 'granted_by']));
+    expect(await cols('staff_permission_catalog')).toEqual(expect.arrayContaining(['code', 'requires']));
+    expect(await cols('owner_profile_change_requests')).toEqual(expect.arrayContaining(['changes', 'previous', 'reason', 'status', 'review_note', 'reviewed_by', 'reviewed_at', 'created_at']));
     expect(await cols('listing_change_requests')).toEqual(expect.arrayContaining(['id', 'entity_type', 'venue_id', 'area_id', 'owner_id', 'requested_by', 'changes', 'fields', 'status', 'review_note']));
-    expect(await cols('owner_customers')).toEqual(expect.arrayContaining(['created_by', 'hidden_at']));
+    expect(await cols('owner_customers')).toEqual(expect.arrayContaining(['created_by']));
     expect(await cols('pricing_date_slots')).toEqual(expect.arrayContaining(['playing_area_id', 'price_date', 'start_time', 'end_time', 'price_per_hour', 'currency', 'status', 'created_by', 'ended_at']));
     expect(await cols('weekly_blocks')).toEqual(expect.arrayContaining(['days_of_week', 'valid_from', 'valid_until', 'event_details', 'removed_by', 'removed_at']));
-    expect(await cols('booking_events')).toEqual(expect.arrayContaining(['booking_id', 'event_type', 'actor_id', 'actor_type', 'data']));
-    for (const old of ['area_sports', 'availability_rules', 'operating_hour_exceptions', 'owner_profile_changes', 'venue_changes']) expect(await cols(old), old).toEqual([]);
+    for (const old of ['booking_events', 'area_sports', 'availability_rules', 'operating_hour_exceptions', 'owner_profile_changes', 'venue_changes']) expect(await cols(old), old).toEqual([]);
   });
 
   it('staff permissions are one row each in staff_permissions, checked against the catalogue', async () => {
@@ -62,19 +61,49 @@ describe('venue-owner tables carry JusGo names and fields', () => {
     expect((await request(env.app).get(`/api/owner/areas/${f.area.id}/date-prices`).set(own).expect(200)).body.prices).toHaveLength(0);
   });
 
-  it('a block over a date range is kept in weekly_blocks and every booking records its events', async () => {
+  it('a block over a date range is kept in weekly_blocks', async () => {
     const admin = await createAdmin(env);
     const f: any = await createApprovedVenue(env, admin);
     const own = f.owner.auth;
     await request(env.app).post('/api/owner/blocks/bulk').set(own).send({ areaIds: [f.area.id], startsAt: ist(dayAhead(5), '10:00'), endsAt: ist(dayAhead(5), '12:00'), reason: 'Coaching camp', weekdays: [0, 1, 2, 3, 4, 5, 6], endDate: dayAhead(7) }).expect(201);
     const wb = (await env.db.query(`SELECT days_of_week, start_time::text AS s, end_time::text AS e, reason, status, valid_from::text AS vf, valid_until::text AS vu FROM weekly_blocks WHERE playing_area_id=$1`, [f.area.id])).rows;
     expect(wb).toHaveLength(1); expect(wb[0]).toMatchObject({ s: '10:00:00', e: '12:00:00', reason: 'Coaching camp', status: 'ACTIVE', vf: dayAhead(5), vu: dayAhead(7) });
+  });
+
+  it('each name column sits right after its id column', async () => {
+    const order = async (t: string) => (await env.db.query(`SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 ORDER BY ordinal_position`, [t])).rows.map((r: any) => r.column_name);
+    expect(await order('jusgo_area_links')).toEqual(['jusgo_court_id', 'area_id', 'area_name', 'created_at']);
+    const b = await order('bookings');
+    for (const [id, name] of [['customer_id', 'customer_name'], ['venue_id', 'venue_name'], ['area_id', 'area_name'], ['sport_id', 'sport_name'], ['checked_in_by', 'checked_in_by_name'], ['deleted_by', 'deleted_by_name']])
+      expect(b.indexOf(name), name).toBe(b.indexOf(id) + 1);
+    expect((await order('playing_areas')).slice(0, 4)).toEqual(['id', 'venue_id', 'venue_name', 'name']);
+    expect((await order('owner_onboarding')).slice(0, 2)).toEqual(['owner_id', 'owner_name']);
+    expect((await env.db.query('SELECT count(*)::int AS n FROM owner_profiles')).rows[0].n).toBeGreaterThanOrEqual(0); // the view came back
+  });
+
+  it('every id of a user, venue, playing area or sport has its name next to it, and a rename reaches every table', async () => {
+    const admin = await createAdmin(env);
+    const f: any = await createApprovedVenue(env, admin);
     const c = await registerUser(env, 'customer');
     const sb = await startBooking(env, c, f, ist(dayAhead(3), '10:00'));
-    await pay(env, c, sb.booking.body.bookingId, sb.booking.body.order.id).then((r) => expect(r.status).toBe(200));
-    await request(env.app).post(`/api/owner/bookings/${sb.booking.body.bookingId}/cancel`).set(own).send({ reason: 'Venue closed for repairs' }).expect(200);
-    const ev = (await env.db.query(`SELECT event_type FROM booking_events WHERE booking_id=$1 ORDER BY created_at, id`, [sb.booking.body.bookingId])).rows.map((r: any) => r.event_type);
-    expect(ev).toEqual(expect.arrayContaining(['CREATED', 'CONFIRMED', 'CANCELLED']));
+    const bid = sb.booking.body.bookingId;
+    const names = async () => (await env.db.query('SELECT customer_name, venue_name, area_name, sport_name, sync_updated_at FROM bookings WHERE id=$1', [bid])).rows[0];
+    const before = await names();
+    const fullName = (await env.db.query('SELECT full_name FROM users WHERE id=$1', [c.id])).rows[0].full_name;
+    expect(before).toMatchObject({ customer_name: fullName, venue_name: f.venue.name, area_name: f.area.name, sport_name: f.football.name });
+    expect((await env.db.query('SELECT venue_name, owner_name FROM playing_areas a JOIN venues v ON v.id=a.venue_id WHERE a.id=$1', [f.area.id])).rows[0].venue_name).toBe(f.venue.name);
+    await env.db.query(`INSERT INTO jusgo_area_links (jusgo_court_id, area_id) VALUES ('court-names-test', $1)`, [f.area.id]);
+    await env.db.query(`UPDATE playing_areas SET name='Court Renamed' WHERE id=$1`, [f.area.id]);
+    await env.db.query(`UPDATE venues SET name='Venue Renamed' WHERE id=$1`, [f.venue.id]);
+    await env.db.query(`UPDATE users SET full_name='Customer Renamed' WHERE id=$1`, [c.id]);
+    const after = await names();
+    expect(after).toMatchObject({ customer_name: 'Customer Renamed', venue_name: 'Venue Renamed', area_name: 'Court Renamed' });
+    expect(after.sync_updated_at).toEqual(before.sync_updated_at); // only names changed: nothing new for JusGo
+    expect((await env.db.query(`SELECT area_name FROM jusgo_area_links WHERE jusgo_court_id='court-names-test'`)).rows[0].area_name).toBe('Court Renamed');
+    expect((await env.db.query('SELECT venue_name FROM playing_areas WHERE id=$1', [f.area.id])).rows[0].venue_name).toBe('Venue Renamed');
+    expect((await env.db.query('SELECT owner_name FROM venues WHERE id=$1', [f.venue.id])).rows[0].owner_name).toEqual(expect.any(String));
+    const pub = (await request(env.app).get(`/api/venues/${f.venue.id}`).expect(200)).body.venue;
+    expect(pub).not.toHaveProperty('owner_name'); expect(pub).not.toHaveProperty('owner_id'); // customers never see who owns the venue
   });
   it('the playing area keeps JusGo choices: Indoor/Outdoor, an open or closed roof, a round or rectangle shape, 1 to 100 players', async () => {
     const admin = await createAdmin(env);

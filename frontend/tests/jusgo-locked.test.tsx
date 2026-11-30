@@ -8,8 +8,9 @@ describe('JusGo-linked venues', () => {
     render(<JusgoLockedPopup />);
     expect(screen.queryByRole('dialog')).toBeNull();
     act(() => { window.dispatchEvent(new Event(JUSGO_LOCKED_EVENT)); });
-    const pop = await screen.findByRole('dialog', { name: 'Change this in JusGo' });
-    expect(pop).toHaveTextContent(/only in the JusGo owner portal/);
+    const pop = await screen.findByRole('dialog', { name: 'This can be changed only in JusGo' });
+    expect(pop).toHaveTextContent(/Only changes made in JusGo are accepted\. You cannot make this change from your app\./);
+    expect(pop).toHaveTextContent(/Ask the venue owner to make this change in the JusGo owner portal/);
     await userEvent.click(screen.getByRole('button', { name: 'OK' }));
     expect(screen.queryByRole('dialog')).toBeNull();
   });

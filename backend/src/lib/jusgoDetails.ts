@@ -46,6 +46,7 @@ async function patchRow(q: Queryable, table: 'venues' | 'playing_areas', id: str
   if (!cols.length) return 0;
   const set = cols.map((k, i) => `${k}=$${i + 2}`).join(', ');
   const differs = cols.map((k, i) => `${k} IS DISTINCT FROM $${i + 2}`).join(' OR ');
+  await q.query(`SELECT set_config('playnx.change_source', 'jusgo', true)`); // name_changes records a rename in this transaction as made on JusGo
   return (await q.query(`UPDATE ${table} SET ${set} WHERE id=$1 AND (${differs})`, [id, ...cols.map((k) => patch[k])])).rowCount ?? 0;
 }
 

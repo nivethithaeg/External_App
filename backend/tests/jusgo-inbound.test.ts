@@ -100,6 +100,17 @@ describe('JusGo -> PlaynX: a booking on JusGo closes the slot here', () => {
     await reconcileJusgoAvailability(env.ctx);
     expect(await name()).toMatchObject({ area: 'Turf One', venue: 'Green Field Sports' });
     env.jusgo.catalog.venues = [];
+    // a rename made on PlaynX is recorded too, as made on PlaynX
+    await env.db.query(`UPDATE playing_areas SET name='Turf Two' WHERE id=$1`, [f.area.id]);
+    const log = (await env.db.query(`SELECT entity, old_name, new_name, changed_from, venue_name FROM name_changes WHERE venue_id=$1 ORDER BY changed_at, entity`, [f.venue.id])).rows;
+    expect(log).toHaveLength(5);
+    expect(log).toEqual(expect.arrayContaining([
+      { entity: 'playing_area', old_name: f.area.name, new_name: 'Main Turf', changed_from: 'jusgo', venue_name: f.venue.name },
+      { entity: 'venue', old_name: f.venue.name, new_name: 'Green Field Arena', changed_from: 'jusgo', venue_name: 'Green Field Arena' },
+      { entity: 'playing_area', old_name: 'Main Turf', new_name: 'Turf One', changed_from: 'jusgo', venue_name: expect.any(String) },
+      { entity: 'venue', old_name: 'Green Field Arena', new_name: 'Green Field Sports', changed_from: 'jusgo', venue_name: 'Green Field Sports' },
+      { entity: 'playing_area', old_name: 'Turf One', new_name: 'Turf Two', changed_from: 'playnx', venue_name: 'Green Field Sports' },
+    ]));
   });
 
   it('every detail changed on JusGo lands on PlaynX: venue address, court settings, sports, hours, special days and prices', async () => {
