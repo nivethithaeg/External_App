@@ -10,6 +10,7 @@ import { useToast } from '../../lib/toast';
 import { openCheckout, isPaymentNotCompleted } from '../../lib/razorpay';
 import { downloadReceiptPdf } from '../../lib/receiptPdf';
 import { Badge, Button, Card, Empty, Input, Loading, PasswordInput, Modal, PageHeader, QueryBoundary, Select, SkeletonCards, StarInput, Stars, Tabs, Textarea, ErrorBox } from '../../components/ui';
+import { BookingId } from '../../components/BookingId';
 import { VenueCard } from '../../components/VenueCard';
 import { VerifyRow, useVerificationOptions } from '../../components/VerifyRow';
 import { MapView, directionsUrl } from '../../lib/maps';
@@ -409,6 +410,7 @@ export function TicketThread({ id, onClose, base, admin }: { id: string; onClose
         {admin && (q.data!.booking || ((q.data as any).bookings ?? []).find((b: any) => b.id === linkId)) && (() => { const bk = ((q.data as any).bookings ?? []).find((b: any) => b.id === linkId) ?? q.data!.booking; const max = Number(bk.refundable);
           return (<section aria-label="Booking and refund" className="space-y-3 rounded-xl border border-line p-4 text-sm">
             <div className="flex flex-wrap justify-between gap-2"><span><b>{bk.reference}</b> · {bk.venue_name} · {bk.area_name}</span><span className="text-muted">{fmtDateTime(bk.starts_at)}</span></div>
+            <div className="flex items-center gap-2 text-xs text-muted"><span>Booking ID</span><BookingId id={bk.id} /></div>
             <dl className="grid grid-cols-3 gap-2"><div><dt className="text-xs text-muted">Paid</dt><dd className="font-bold">{money(bk.paid)}</dd></div><div><dt className="text-xs text-muted">Refunded</dt><dd className="font-bold">{money(bk.refunded)}</dd></div><div><dt className="text-xs text-muted">Can still refund</dt><dd className="font-bold text-[rgb(var(--brand-text))]">{money(max)}</dd></div></dl>
             {max <= 0 ? <p className="text-muted">Nothing left to refund on this booking.</p> : (
               <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); setRfErr('');

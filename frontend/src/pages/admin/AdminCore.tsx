@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiError, del, get, patch, post, put } from '../../lib/api';
 import { useToast } from '../../lib/toast';
 import { Badge, Button, Card, Empty, ErrorBox, Input, Loading, Modal, PageHeader, QueryBoundary, Select, Stat, Table, Textarea, ConfirmButton } from '../../components/ui';
+import { BookingId } from '../../components/BookingId';
 import { cx, fmtDateTime, fmtRange, money, titleCase } from '../../lib/utils';
 import { Link, useNavigate } from 'react-router-dom';
 import { FileLink } from '../../components/FileLink';
@@ -284,7 +285,7 @@ export function AdminBookings() {
     <div><PageHeader title="Bookings" subtitle="All bookings across venues" />
       <div className="mb-4 grid gap-3 sm:grid-cols-4"><Input label="Search" placeholder="Reference, email, venue" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} /><Select label="Status" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}><option value="">All</option>{['confirmed', 'completed', 'pending', 'cancelled', 'expired'].map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}</Select><Input label="From" type="date" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /><Input label="To" type="date" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></div>
       <QueryBoundary q={q} empty={(d) => d.bookings.length === 0 && <Empty icon="📅" title="No bookings match" />}>{(d) => (<><p className="mb-2 text-xs text-muted">{d.total} bookings</p><Table animated rows={d.bookings} columns={[
-        { key: 'reference', header: 'Ref', render: (b) => <b>{b.reference}</b> }, { key: 'customer_name', header: 'Customer', render: (b) => <div>{b.customer_name}<div className="text-xs text-muted">{b.customer_email}</div></div> },
+        { key: 'reference', header: 'Ref', render: (b) => <b>{b.reference}</b> }, { key: 'id', header: 'Booking ID', render: (b) => <div className="w-44"><BookingId id={b.id} /></div> }, { key: 'customer_name', header: 'Customer', render: (b) => <div>{b.customer_name}<div className="text-xs text-muted">{b.customer_email}</div></div> },
         { key: 'venue_name', header: 'Venue', render: (b) => <div>{b.venue_name}<div className="text-xs text-muted">{b.area_name}</div></div> }, { key: 'when', header: 'When', watch: (b) => [b.starts_at, b.ends_at], render: (b) => <span className="text-xs">{fmtRange(b.starts_at, b.ends_at)}</span> },
         { key: 'total', header: 'Total', render: (b) => money(b.total) }, { key: 'commission_amount', header: 'Commission', render: (b) => money(b.commission_amount) }, { key: 'status', header: 'Status', render: (b) => <Badge status={b.status} /> },
         { key: 'a', header: '', render: (b) => ['confirmed'].includes(b.status) ? <Button variant="danger" className="!py-1" onClick={() => setCancel(b)}>Cancel</Button> : null }]} /></>)}</QueryBoundary>
