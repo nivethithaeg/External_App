@@ -343,6 +343,7 @@ export function adminRoutes(ctx: Ctx) {
     const { limit, offset } = page(req.query, 100);
     const { rows } = await ctx.db.query(
       `SELECT b.id, b.reference, b.status, lower(b.during) AS starts_at, upper(b.during) AS ends_at, b.total, b.discount, b.commission_amount, b.created_at,
+         CASE WHEN b.source='online' THEN COALESCE(b.advance_amount, b.total)::float8 ELSE 0 END AS paid_online,
          v.name AS venue_name, a.name AS area_name, COALESCE(u.full_name, b.walkin_name) AS customer_name, COALESCE(u.email, b.walkin_email) AS customer_email, b.source, count(*) OVER()::int AS total_rows
        FROM bookings b JOIN venues v ON v.id=b.venue_id JOIN playing_areas a ON a.id=b.area_id LEFT JOIN users u ON u.id=b.customer_id
        WHERE ($1::text IS NULL OR b.status=$1) AND ($2::text IS NULL OR b.reference ILIKE $2 OR COALESCE(u.email, b.walkin_email) ILIKE $2 OR v.name ILIKE $2)
@@ -351,9 +352,10 @@ export function adminRoutes(ctx: Ctx) {
     res.json({ bookings: rows.map(({ total_rows, ...b }) => b), total: rows[0]?.total_rows ?? 0 });
   });
   r.post('/bookings/:id/cancel', P('bookings'), async (req, res) => {
-    const { reason } = parse(z.object({ reason: z.string().trim().min(3).max(300) }), req.body);
-    const out = await cancelBooking(ctx, req.user!, parse(z.uuid(), req.params.id), reason);
-    await audit(ctx.db, req, 'booking.admin_cancel', 'booking', req.params.id as string, { reason });
+    // amount: a part refund; without it the customer gets back all they paid online. What is not refunded goes to the venue, less commission.
+    const { reason, amount } = parse(z.object({ reason: z.string().trim().min(3).max(300), amount: z.number().positive().max(1000000).optional() }), req.body);
+    const out = await cancelBooking(ctx, req.user!, parse(z.uuid(), req.params.id), reason, amount != null ? { refundAmount: amount } : {});
+    await audit(ctx.db, req, 'booking.admin_cancel', 'booking', req.params.id as string, { reason, refund: amount ?? 'full' });
     res.json(out);
   });
 
@@ -498,14 +500,15 @@ export function adminRoutes(ctx: Ctx) {
               COALESCE((SELECT sum(r.amount) FROM refunds r WHERE r.booking_id=b.id AND r.status <> 'failed'),0)::float8 AS refunded
          FROM bookings b JOIN venues v ON v.id=b.venue_id JOIN playing_areas a ON a.id=b.area_id WHERE b.id=$1`, [t.booking_id])).rows[0] ?? null : null;
     const money2 = (x: any) => ({ ...x, refundable: Math.max(0, Math.round((x.paid - x.refunded) * 100) / 100) });
-    // no booking named on the ticket: the customer's paid PlaynX bookings, so the admin can choose the one to refund
-    const bookings = booking ? undefined : (await ctx.db.query(
+    // no booking named on the ticket, or the one named has nothing to refund (e.g. the customer picked an unpaid booking): the customer's
+    // paid PlaynX bookings, so the admin can choose the one to refund
+    const bookings = booking && money2(booking).refundable > 0 ? undefined : (await ctx.db.query(
       `SELECT b.id, b.reference, b.status, b.total::float8 AS total, lower(b.during) AS starts_at, v.name AS venue_name, a.name AS area_name,
               COALESCE((SELECT sum(p.amount) FROM payments p WHERE p.booking_id=b.id AND p.razorpay_payment_id IS NOT NULL AND p.status IN ('captured','partially_refunded','refunded')),0)::float8 AS paid,
               COALESCE((SELECT sum(r.amount) FROM refunds r WHERE r.booking_id=b.id AND r.status <> 'failed'),0)::float8 AS refunded
          FROM bookings b JOIN venues v ON v.id=b.venue_id JOIN playing_areas a ON a.id=b.area_id
         WHERE b.customer_id=$1 AND EXISTS (SELECT 1 FROM payments p WHERE p.booking_id=b.id AND p.razorpay_payment_id IS NOT NULL AND p.status IN ('captured','partially_refunded'))
-        ORDER BY lower(b.during) DESC LIMIT 30`, [t.user_id])).rows.map(money2).filter((x: any) => x.refundable > 0);
+        ORDER BY lower(b.during) DESC LIMIT 30`, [t.user_id])).rows.map(money2).filter((x: any) => x.refundable > 0 && x.id !== t.booking_id);
     const attachments = (await ctx.db.query('SELECT id, kind, content_type, size_bytes, created_at FROM ticket_attachments WHERE ticket_id=$1 ORDER BY created_at', [id])).rows;
     res.json({ ticket: t, messages, booking: booking ? money2(booking) : null, bookings, attachments });
   });
@@ -536,16 +539,20 @@ export function adminRoutes(ctx: Ctx) {
     const b = parse(z.object({ amount: z.number().positive().max(1000000).optional(), reason: z.string().trim().max(300).optional(), resolve: z.boolean().default(true), bookingId: z.uuid().optional() }), req.body);
     const t = (await ctx.db.query('SELECT id, user_id, subject, booking_id FROM support_tickets WHERE id=$1', [id])).rows[0];
     if (!t) throw notFound('Ticket not found');
-    if (!t.booking_id && b.bookingId) { // the admin chose the booking: it must be this customer's, and it is linked to the ticket
+    // the admin may choose the booking when the ticket names none, or names one with nothing left to refund
+    const linkedLeft = t.booking_id ? (await ctx.db.query(
+      `SELECT COALESCE((SELECT sum(p.amount) FROM payments p WHERE p.booking_id=$1 AND p.razorpay_payment_id IS NOT NULL AND p.status IN ('captured','partially_refunded','refunded')),0)::float8
+            - COALESCE((SELECT sum(r.amount) FROM refunds r WHERE r.booking_id=$1 AND r.status <> 'failed'),0)::float8 AS left`, [t.booking_id])).rows[0].left : 0;
+    if (b.bookingId && b.bookingId !== t.booking_id && (!t.booking_id || linkedLeft <= 0)) { // it must be this customer's, and it is linked to the ticket
       const own = (await ctx.db.query('SELECT 1 FROM bookings WHERE id=$1 AND customer_id=$2', [b.bookingId, t.user_id])).rows[0];
       if (!own) throw badRequest('That booking is not this customer\'s', 'not_customer_booking');
       await ctx.db.query('UPDATE support_tickets SET booking_id=$2 WHERE id=$1', [id, b.bookingId]); t.booking_id = b.bookingId;
     }
     if (!t.booking_id) throw badRequest('This complaint is not about a booking, so there is nothing to refund', 'no_booking');
-    const bk = (await ctx.db.query('SELECT total::float8 AS total FROM bookings WHERE id=$1', [t.booking_id])).rows[0];
+    const bk = (await ctx.db.query('SELECT total::float8 AS total, status, (COALESCE(owner_amount,0) + COALESCE(commission_amount,0))::float8 AS kept FROM bookings WHERE id=$1', [t.booking_id])).rows[0];
     const before = (await ctx.db.query(`SELECT COALESCE(sum(amount),0)::float8 AS n FROM refunds WHERE booking_id=$1 AND status <> 'failed'`, [t.booking_id])).rows[0].n as number;
     const refund = await issueRefund(ctx, { bookingId: t.booking_id, amount: b.amount ?? null, reason: b.reason ? `Complaint: ${b.reason}` : 'Complaint', requestedBy: req.user!.id });
-    const left = bk.total - before; // what was still kept before this refund
+    const left = bk.status === 'cancelled' ? bk.kept : bk.total - before; // what was still kept before this refund (a cancelled booking: the part not refunded)
     const keep = left > 0 ? Math.max(0, (left - Number(refund.amount)) / left) : 0;
     await ctx.db.query('UPDATE bookings SET owner_amount=round(owner_amount * $2::numeric, 2), commission_amount=round(commission_amount * $2::numeric, 2) WHERE id=$1', [t.booking_id, keep]);
     const note = `We have refunded ₹${Number(refund.amount).toLocaleString('en-IN')} for this complaint.${b.reason ? ` ${b.reason}` : ''}`;

@@ -318,7 +318,12 @@ export function refundableAmount(total: number, hoursUntilStart: number, cancell
   return hoursUntilStart >= cancellationHours ? total : 0;
 }
 
-export async function cancelBooking(ctx: Ctx, user: AuthUser, bookingId: string, reason?: string, opts: { refundTo?: 'original' | 'wallet' } = {}) {
+/**
+ * Cancels a booking. What the customer paid online and does not get back stays with the venue, less PlaynX's commission: owner_amount and
+ * commission_amount are set from it, and it is paid out like a completed booking's share (see escrow.ts). A full refund leaves the venue
+ * nothing; a late cancel by the customer (no refund) leaves the venue the whole of it. An admin may refund only part (opts.refundAmount).
+ */
+export async function cancelBooking(ctx: Ctx, user: AuthUser, bookingId: string, reason?: string, opts: { refundTo?: 'original' | 'wallet'; refundAmount?: number } = {}) {
   const now = ctx.now();
   const info = await ctx.db.tx(async (q) => {
     const r = await q.query(
@@ -331,7 +336,7 @@ export async function cancelBooking(ctx: Ctx, user: AuthUser, bookingId: string,
       // an unpaid weekly series is one purchase: cancelling any week before payment frees every week
       const ids = b.series_id ? (await q.query(`SELECT id FROM bookings WHERE series_id=$1 AND status='pending'`, [b.series_id])).rows.map((x: any) => x.id as string) : [b.id as string];
       for (const id of ids) {
-        await q.query(`UPDATE bookings SET status='cancelled', cancelled_at=$2, cancel_reason=$3, cancelled_by=$4 WHERE id=$1`, [id, now.toISOString(), reason ?? 'Cancelled before payment', byVenue ? 'venue' : 'customer']);
+        await q.query(`UPDATE bookings SET status='cancelled', cancelled_at=$2, cancel_reason=$3, cancelled_by=$4, owner_amount=0, commission_amount=0 WHERE id=$1`, [id, now.toISOString(), reason ?? 'Cancelled before payment', byVenue ? 'venue' : 'customer']); // never paid: nobody earns
         await releaseCoupon(q, id); await releaseWalletFor(q, id, now);
       }
       return { b, refund: 0, byVenue, paid: false };
@@ -341,8 +346,17 @@ export async function cancelBooking(ctx: Ctx, user: AuthUser, bookingId: string,
     if (!byVenue && start <= now) throw conflict('This booking has already started', 'already_started');
     const hours = (start.getTime() - now.getTime()) / 3600000;
     const offline = b.source === 'offline'; // paid (or not) at the venue, never through PlaynX: there is nothing to refund here
-    const refund = offline ? 0 : refundableAmount(Number(b.advance_amount ?? b.total), hours, b.cancellation_hours, byVenue); // an advance booking: only the advance was paid online
-    await q.query(`UPDATE bookings SET status='cancelled', cancelled_at=$2, cancel_reason=$3, cancelled_by=$4 WHERE id=$1`, [b.id, now.toISOString(), reason ?? null, byVenue ? 'venue' : 'customer']);
+    const paidOnline = offline ? 0 : Number(b.advance_amount ?? b.total); // an advance booking: only the advance was paid online
+    let refund = offline ? 0 : refundableAmount(paidOnline, hours, b.cancellation_hours, byVenue);
+    if (opts.refundAmount != null && !offline) { // an admin's part refund
+      if (user.role !== 'admin') throw forbidden();
+      if (!(opts.refundAmount > 0) || opts.refundAmount > paidOnline + 0.001) throw badRequest(`Refund from ₹1 up to ₹${paidOnline}, what was paid online`, 'bad_refund_amount');
+      refund = round2(opts.refundAmount);
+    }
+    const kept = round2(Math.max(0, paidOnline - refund)); // stays with the venue, less PlaynX's commission
+    const fee = round2((kept * Number(b.commission_rate ?? 0)) / 100);
+    await q.query(`UPDATE bookings SET status='cancelled', cancelled_at=$2, cancel_reason=$3, cancelled_by=$4${offline ? '' : ', owner_amount=$5, commission_amount=$6'} WHERE id=$1`,
+      offline ? [b.id, now.toISOString(), reason ?? null, byVenue ? 'venue' : 'customer'] : [b.id, now.toISOString(), reason ?? null, byVenue ? 'venue' : 'customer', round2(kept - fee), fee]);
     await releaseCoupon(q, b.id);
     return { b, refund, byVenue, paid: !offline };
   });

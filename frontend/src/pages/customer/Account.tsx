@@ -387,7 +387,7 @@ export function TicketThread({ id, onClose, base, admin }: { id: string; onClose
   // admin: settle the complaint with a refund of all that is left, or a part
   const [rf, setRf] = useState<{ mode: 'full' | 'part'; amount: string; reason: string }>({ mode: 'full', amount: '', reason: '' }); const [rfErr, setRfErr] = useState('');
   const [linkId, setLinkId] = useState('');
-  const refund = useMutation({ mutationFn: () => post(`${base}/${id}/refund`, { ...(rf.mode === 'part' ? { amount: Number(rf.amount) } : {}), ...(rf.reason.trim() ? { reason: rf.reason.trim() } : {}), ...(!q.data?.booking && linkId ? { bookingId: linkId } : {}) }),
+  const refund = useMutation({ mutationFn: () => post(`${base}/${id}/refund`, { ...(rf.mode === 'part' ? { amount: Number(rf.amount) } : {}), ...(rf.reason.trim() ? { reason: rf.reason.trim() } : {}), ...(linkId ? { bookingId: linkId } : {}) }),
     onSuccess: (r: any) => { toast(`Refunded ${money(Number(r.refund?.amount ?? 0))}. The complaint is resolved.`); setRf({ mode: 'full', amount: '', reason: '' }); qc.invalidateQueries({ queryKey: ['ticket', id] }); qc.invalidateQueries({ queryKey: ['admin-tickets'] }); },
     onError: (e) => setRfErr(apiError(e)) });
   const send = useMutation({ mutationFn: () => post(admin ? `${base}/${id}/reply` : `${base}/${id}/messages`, admin ? { ...(msg.trim() ? { message: msg } : {}), status } : { message: msg }),
@@ -398,13 +398,15 @@ export function TicketThread({ id, onClose, base, admin }: { id: string; onClose
         <TicketAttachmentList base={base} ticketId={id} items={q.data!.attachments ?? []} />
         <div className="max-h-80 space-y-2 overflow-y-auto">{q.data!.messages.map((m) => (
           <div key={m.id} className={`rounded-xl p-3 text-sm ${m.author_role === 'admin' ? 'bg-brand/15' : 'bg-surface2'}`}><div className="mb-1 flex justify-between text-xs text-muted"><b>{m.author}{m.author_role === 'admin' ? ' (Support)' : ''}</b><span>{fmtDateTime(m.created_at)}</span></div>{m.body}</div>))}</div>
-        {admin && !q.data!.booking && (q.data as any).bookings && (
-          <section aria-label="Booking and refund" className="space-y-2 rounded-xl border border-line p-4 text-sm">
-            <p className="text-muted">The customer did not say which booking this is about. Choose one of their paid PlaynX bookings to refund it.</p>
+        {admin && (q.data as any).bookings && (
+          <section aria-label="Choose the booking to refund" className="space-y-2 rounded-xl border border-line p-4 text-sm">
+            <p className="text-muted">{q.data!.booking
+              ? `${q.data!.booking.reference} has nothing to refund (it was not paid). If the complaint is about another booking, choose one of the customer's paid PlaynX bookings.`
+              : 'The customer did not say which booking this is about. Choose one of their paid PlaynX bookings to refund it.'}</p>
             {(q.data as any).bookings.length === 0 ? <p className="text-muted">This customer has no paid PlaynX booking to refund.</p>
               : <Select label="Booking" value={linkId} onChange={(e) => setLinkId(e.target.value)}><option value="">Choose a booking</option>{(q.data as any).bookings.map((b: any) => <option key={b.id} value={b.id}>{b.reference} · {b.venue_name} · {fmtDateTime(b.starts_at)} · can refund {money(b.refundable)}</option>)}</Select>}
           </section>)}
-        {admin && (q.data!.booking || ((q.data as any).bookings ?? []).find((b: any) => b.id === linkId)) && (() => { const bk = q.data!.booking ?? (q.data as any).bookings.find((b: any) => b.id === linkId); const max = Number(bk.refundable);
+        {admin && (q.data!.booking || ((q.data as any).bookings ?? []).find((b: any) => b.id === linkId)) && (() => { const bk = ((q.data as any).bookings ?? []).find((b: any) => b.id === linkId) ?? q.data!.booking; const max = Number(bk.refundable);
           return (<section aria-label="Booking and refund" className="space-y-3 rounded-xl border border-line p-4 text-sm">
             <div className="flex flex-wrap justify-between gap-2"><span><b>{bk.reference}</b> · {bk.venue_name} · {bk.area_name}</span><span className="text-muted">{fmtDateTime(bk.starts_at)}</span></div>
             <dl className="grid grid-cols-3 gap-2"><div><dt className="text-xs text-muted">Paid</dt><dd className="font-bold">{money(bk.paid)}</dd></div><div><dt className="text-xs text-muted">Refunded</dt><dd className="font-bold">{money(bk.refunded)}</dd></div><div><dt className="text-xs text-muted">Can still refund</dt><dd className="font-bold text-[rgb(var(--brand-text))]">{money(max)}</dd></div></dl>

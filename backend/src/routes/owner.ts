@@ -17,7 +17,7 @@ import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { distanceMeters } from '../lib/geo.js';
 import { reverseGeocode } from '../lib/geocode.js';
-import { holdHours, releaseOf } from '../lib/escrow.js';
+import { OWNER_SHARE_SQL, holdHours, releaseOf } from '../lib/escrow.js';
 import { venueScore } from '../lib/venueQuality.js';
 
 const phoneField = z.union([z.string().regex(INDIAN_MOBILE, INDIAN_MOBILE_MESSAGE), z.literal('')]).nullable().optional(); // '' or null clears the number
@@ -1025,17 +1025,19 @@ export function ownerRoutes(ctx: Ctx) {
   r.get('/payout-status', async (req, res) => {
     const hours = await holdHours(ctx.db); const now = ctx.now();
     const { rows } = await ctx.db.query(
-      `SELECT b.id, b.reference, b.status, lower(b.during) AS starts_at, upper(b.during) AS ends_at, COALESCE(b.advance_amount, b.total)::float8 AS gross, COALESCE(b.commission_amount,0)::float8 AS fee, (CASE WHEN b.advance_amount IS NOT NULL THEN GREATEST(0, b.advance_amount - COALESCE(b.commission_amount,0)) ELSE COALESCE(b.owner_amount,0) END)::float8 AS owner_amount,
+      `SELECT b.id, b.reference, b.status, lower(b.during) AS starts_at, upper(b.during) AS ends_at,
+              (CASE WHEN b.status='cancelled' THEN COALESCE(b.owner_amount,0) + COALESCE(b.commission_amount,0) ELSE COALESCE(b.advance_amount, b.total) END)::float8 AS gross, -- cancelled: what was kept
+              COALESCE(b.commission_amount,0)::float8 AS fee, COALESCE(${OWNER_SHARE_SQL}, 0)::float8 AS owner_amount,
               v.name AS venue_name, a.name AS area_name, COALESCE(u.full_name, b.walkin_name) AS customer_name,
               EXISTS (SELECT 1 FROM support_tickets t WHERE t.booking_id=b.id AND t.user_id=b.customer_id AND t.status IN ('open','in_progress')) AS disputed,
               (SELECT COALESCE(sum(r.amount),0)::float8 FROM refunds r JOIN payments p ON p.id=r.payment_id WHERE p.booking_id=b.id AND r.status='processed') AS refunded,
               (SELECT COALESCE(sum(r.amount),0)::float8 FROM refunds r WHERE r.booking_id=b.id AND r.status <> 'failed' AND r.reason LIKE 'Complaint%') AS complaint_refund
          FROM bookings b JOIN venues v ON v.id=b.venue_id JOIN playing_areas a ON a.id=b.area_id LEFT JOIN users u ON u.id=b.customer_id
-        WHERE v.owner_id=$1 AND b.source <> 'offline' AND b.block_kind IS NULL AND b.deleted_at IS NULL AND b.status IN ('confirmed','completed')
+        WHERE v.owner_id=$1 AND b.source <> 'offline' AND b.block_kind IS NULL AND b.deleted_at IS NULL AND (b.status IN ('confirmed','completed') OR (b.status='cancelled' AND b.owner_amount > 0))
         ORDER BY lower(b.during) DESC LIMIT 500`, [uid(req)]);
     const r2 = (x: number) => Math.round(x * 100) / 100;
     const out = rows.map((b: any) => {
-      const rel = releaseOf(b.ends_at, now, hours, b.status, b.disputed);
+      const rel = releaseOf(b.ends_at, now, hours, b.status, b.disputed, b.owner_amount);
       const state = rel.state === 'complaint' ? 'dispute' : rel.state === 'released' ? 'ready' : 'hold';
       return { id: b.id, reference: b.reference, venue_name: b.venue_name, area_name: b.area_name, customer_name: b.customer_name, starts_at: b.starts_at, release_at: rel.releaseAt, state,
         gross: b.gross, fee: b.fee, on_hold: state === 'hold' ? b.owner_amount : 0, ready_to_pay: state === 'ready' ? b.owner_amount : 0,
