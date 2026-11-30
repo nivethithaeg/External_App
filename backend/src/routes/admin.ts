@@ -363,7 +363,7 @@ export function adminRoutes(ctx: Ctx) {
     const status = typeof req.query.status === 'string' ? req.query.status : null;
     const { limit, offset } = page(req.query, 100);
     const { rows } = await ctx.db.query(
-      `SELECT p.id, p.razorpay_order_id, p.razorpay_payment_id, p.amount, p.status, p.method, p.created_at, p.paid_at, b.reference, u.full_name AS customer_name, v.name AS venue_name, count(*) OVER()::int AS total_rows
+      `SELECT p.id, p.booking_id, p.razorpay_order_id, p.razorpay_payment_id, p.amount, p.status, p.method, p.created_at, p.paid_at, b.reference, u.full_name AS customer_name, v.name AS venue_name, count(*) OVER()::int AS total_rows
        FROM payments p JOIN bookings b ON b.id=p.booking_id JOIN users u ON u.id=b.customer_id JOIN venues v ON v.id=b.venue_id
        WHERE ($1::text IS NULL OR p.status=$1) ORDER BY p.created_at DESC LIMIT $2 OFFSET $3`, [status, limit, offset]);
     const sum = (await ctx.db.query(`SELECT COALESCE(sum(amount) FILTER (WHERE status IN ('captured','partially_refunded','refunded')),0)::float8 AS captured, count(*) FILTER (WHERE status='failed')::int AS failed FROM payments`)).rows[0];
