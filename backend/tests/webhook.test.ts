@@ -59,6 +59,23 @@ describe('Razorpay webhook', () => {
     expect(await notes(c.id)).toBe(1);
   });
 
+  it('a payment, refund or payout of another app on the shared Razorpay account (JusGo) is acknowledged and not stored', async () => {
+    const before = (await env.db.query('SELECT count(*)::int AS n FROM webhook_events')).rows[0].n;
+    for (const evt of [
+      { event: 'payment.captured', payload: { payment: { entity: { id: 'pay_jusgo', order_id: 'order_jusgo_1', method: 'upi' } } } },
+      { event: 'order.paid', payload: { order: { entity: { id: 'order_jusgo_1' } } } },
+      { event: 'payment.failed', payload: { payment: { entity: { id: 'pay_jusgo2', order_id: 'order_jusgo_2' } } } },
+      { event: 'refund.processed', payload: { refund: { entity: { id: 'rfnd_jusgo' } } } },
+      { event: 'payout.processed', payload: { payout: { entity: { id: 'pout_jusgo' } } } },
+      { event: 'settlement.processed', payload: {} },
+    ]) {
+      const r = await send(evt);
+      expect(r.status, evt.event).toBe(200); expect(r.body).toMatchObject({ received: true, ignored: true });
+    }
+    expect((await env.db.query('SELECT count(*)::int AS n FROM webhook_events')).rows[0].n).toBe(before); // nothing of JusGo's kept here
+    expect((await send({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_jusgo' } } } }, { secret: 'wrong' })).status).toBe(400); // still signed
+  });
+
   it('records payment.failed without confirming', async () => {
     const c = await registerUser(env, 'customer');
     const { booking } = await startBooking(env, c, fx, ist(dateIn(6), '13:00'));

@@ -4,3 +4,6 @@ jusgo_api_keys
 
 # database backups (personal data), never committed
 db-backups/
+
+# Razorpay live key and secret, never committed
+razor_pay_key
