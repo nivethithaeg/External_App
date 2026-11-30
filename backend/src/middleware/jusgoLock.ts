@@ -38,7 +38,7 @@ export function jusgoLock(ctx: Ctx, side: 'owner' | 'staff') {
       const ownerId = u.role === 'owner' ? u.id
         : u.role === 'staff' ? (await ctx.db.query('SELECT owner_id FROM owner_staff WHERE staff_id=$1', [u.id])).rows[0]?.owner_id : null;
       if (ownerId && (await ctx.db.query('SELECT 1 FROM owner_sync_keys WHERE owner_id=$1', [ownerId])).rows[0]) {
-        return next(new HttpError(409, 'This venue is linked with JusGo. Change venue details, playing areas, slots, prices and blocked times in the JusGo owner portal, not here.', MANAGED_IN_JUSGO));
+        return next(new HttpError(409, 'Only changes made in JusGo are accepted. You cannot make this change from your app.', MANAGED_IN_JUSGO));
       }
       next();
     });
