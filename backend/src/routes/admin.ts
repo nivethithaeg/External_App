@@ -378,8 +378,12 @@ export function adminRoutes(ctx: Ctx) {
     res.json({ refunds: rows });
   });
   r.post('/refunds', P('refunds'), async (req, res) => {
-    const b = parse(z.object({ bookingId: z.uuid(), amount: z.number().positive().optional(), reason: z.string().trim().min(3).max(300) }), req.body);
-    const refund = await issueRefund(ctx, { bookingId: b.bookingId, amount: b.amount ?? null, reason: b.reason, requestedBy: req.user!.id });
+    // the booking by its reference (PX-…, what admins see everywhere) or by its id
+    const b = parse(z.object({ bookingId: z.uuid().optional(), reference: z.string().trim().min(3).max(40).optional(), amount: z.number().positive().optional(), reason: z.string().trim().min(3).max(300) })
+      .refine((x) => x.bookingId || x.reference, { message: 'Enter the booking reference' }), req.body);
+    const bookingId = b.bookingId ?? (await ctx.db.query('SELECT id FROM bookings WHERE upper(reference)=upper($1)', [b.reference])).rows[0]?.id;
+    if (!bookingId) throw notFound(`No booking with reference ${b.reference}`);
+    const refund = await issueRefund(ctx, { bookingId, amount: b.amount ?? null, reason: b.reason, requestedBy: req.user!.id });
     await audit(ctx.db, req, 'refund.manual', 'refund', refund.id, { amount: refund.amount });
     res.status(201).json({ refund });
   });
