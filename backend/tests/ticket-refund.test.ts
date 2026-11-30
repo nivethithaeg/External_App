@@ -5,6 +5,22 @@ import { createAdmin, createApprovedVenue, dateIn, ist, pay, registerUser, setup
 let env: TestEnv;
 beforeAll(async () => { env = await setup(); });
 
+describe('manual refund', () => {
+  it('the admin finds the booking by its reference (PX-…), in any letter case', async () => {
+    const admin = await createAdmin(env);
+    const f: any = await createApprovedVenue(env, admin);
+    const c = await registerUser(env, 'customer');
+    const sb = await startBooking(env, c, f, ist(dateIn(7), '10:00'));
+    await pay(env, c, sb.booking.body.bookingId, sb.booking.body.order.id).then((r) => expect(r.status).toBe(200));
+    const ref = sb.booking.body.reference as string;
+    await request(env.app).post('/api/admin/refunds').set(admin.auth).send({ reference: 'PX-NOPE000', reason: 'Not played' }).expect(404);
+    await request(env.app).post('/api/admin/refunds').set(admin.auth).send({ reason: 'Not played' }).expect(400); // no booking named
+    const r = (await request(env.app).post('/api/admin/refunds').set(admin.auth).send({ reference: ref.toLowerCase(), amount: 1, reason: 'Not played' }).expect(201)).body;
+    expect(r.refund).toMatchObject({ booking_id: sb.booking.body.bookingId });
+    expect(Number(r.refund.amount)).toBe(1);
+  });
+});
+
 describe('a complaint linked to a booking with nothing to refund', () => {
   it('the admin can choose another paid booking of the same customer and refund that one', async () => {
     const admin = await createAdmin(env);
