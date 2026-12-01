@@ -157,7 +157,7 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
         const res = await openCheckout({ keyId: b.order.keyId, orderId: b.order.id, amount: b.order.amount, name: 'PlaynX', description: `${venueName} · ${area.name}`, prefill: { name: user.fullName, email: user.email, contact: user.phone ?? undefined } });
         await post(`/bookings/${b.bookingId}/verify-payment`, res);
       }
-      if (b.order || (b.walletUsed ?? 0) > 0) celebratePayment(); // only now, after the server has confirmed the payment
+      if (b.order || (b.walletUsed ?? 0) > 0) celebratePayment(b.bookingId); // only now, after the server has confirmed the payment
       toast(weeks > 1 ? `Booking confirmed for ${weeks} weeks! 🎉` : 'Booking confirmed! 🎉');
       qc.invalidateQueries({ queryKey: ['bookings'] }); qc.invalidateQueries({ queryKey: ['wallet'] });
       nav(`/bookings/${b.bookingId}`);

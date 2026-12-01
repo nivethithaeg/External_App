@@ -192,6 +192,11 @@ describe('payment success celebration', () => {
     const dlg = await screen.findByRole('dialog', { name: 'Payment Succeeded!' });
     expect(calls.some((c) => c.method === 'POST' && c.url === '/bookings/b1/verify-payment')).toBe(true);
     expect(within(dlg).getByText('Your transaction was completed successfully. Thank you for your purchase!')).toBeInTheDocument();
+    // the booking just paid for is shown, above the dashboard button
+    const details = await within(dlg).findByRole('region', { name: 'Booking details' });
+    expect(await within(details).findByText(BOOKING.reference)).toBeInTheDocument();
+    expect(within(details).getByText(BOOKING.venue_name)).toBeInTheDocument();
+    expect(details.compareDocumentPosition(within(dlg).getByRole('button', { name: 'Go to Your Dashboard' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await userEvent.click(within(dlg).getByRole('button', { name: 'Go to Your Dashboard' }));
     expect(await screen.findByText('Customer dashboard')).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Payment Succeeded!' })).toBeNull();

@@ -122,7 +122,7 @@ export function BookingDetailPage() {
       const { order } = await get<{ order: { id: string; amount: number; keyId: string } }>(`/bookings/${id}/order`);
       const res = await openCheckout({ keyId: order.keyId, orderId: order.id, amount: order.amount, name: 'PlaynX', description: 'Turf booking', prefill: { name: user?.fullName, email: user?.email } });
       await post(`/bookings/${id}/verify-payment`, res);
-      celebratePayment(); // the server has verified the payment
+      celebratePayment(id); // the server has verified the payment
     },
     onSuccess: () => refresh(),
     onError: async (e) => {
