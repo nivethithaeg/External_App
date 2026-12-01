@@ -569,7 +569,7 @@ describe('settings', () => {
     for (const h of ['Account', 'Change password', 'Preferences', 'Privacy']) expect(screen.getByRole('heading', { name: h })).toBeInTheDocument();
     expect(await screen.findByText('Signed in')).toBeInTheDocument(); // login history
     expect(screen.getByText(/Two-factor authentication is not available yet/)).toBeInTheDocument(); // not pretending it exists
-    await userEvent.click(screen.getByRole('button', { name: 'Switch to dark' })); expect(document.documentElement.getAttribute('data-theme')).toBe('dark'); expect(localStorage.getItem('playnx_theme')).toBe('dark'); // remembered
+    await userEvent.click(screen.getByRole('button', { name: 'Switch to dark' })); expect(document.documentElement.getAttribute('data-theme')).toBe('dark'); expect(sessionStorage.getItem('playnx_theme')).toBe('dark'); // remembered for this visit; a new visit opens in light
     window.confirm = () => true;
     await userEvent.click(screen.getByRole('button', { name: 'Request account deletion' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.url === '/me/tickets')?.body.subject).toBe('Account deletion request'));

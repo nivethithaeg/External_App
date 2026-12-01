@@ -14,7 +14,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     if (!first.current) { root.classList.add('theme-switching'); t = setTimeout(() => root.classList.remove('theme-switching'), 350); }
     first.current = false;
     root.setAttribute('data-theme', theme);
-    try { localStorage.setItem('playnx_theme', theme); } catch { /* ignore */ }
+    try { sessionStorage.setItem('playnx_theme', theme); } catch { /* ignore */ }
     return () => { if (t) { clearTimeout(t); root.classList.remove('theme-switching'); } };
   }, [theme]);
   return <Ctx.Provider value={{ theme, toggle: () => setTheme((t) => (t === 'dark' ? 'light' : 'dark')) }}>{children}</Ctx.Provider>;

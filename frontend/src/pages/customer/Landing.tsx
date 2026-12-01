@@ -181,7 +181,7 @@ export function Testimonials() {
       <h2 id="reviews-h" className="sr-only">Player reviews</h2>
       <AutoSlider className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-3">
         {q.data.reviews.map((r) => (
-          <li key={r.id} className="card flex w-[85%] shrink-0 snap-start flex-col gap-3 p-5 transition hover:-translate-y-1 md:w-[48%] lg:w-[32%]"><Stars value={r.rating} /><blockquote className="flex-1 text-sm leading-relaxed">“{r.comment}”</blockquote>
+          <li key={r.id} className="card lp-review relative flex w-[85%] shrink-0 snap-start flex-col gap-3 p-5 transition hover:-translate-y-1 md:w-[48%] lg:w-[32%]"><Stars value={r.rating} /><blockquote className="flex-1 text-sm leading-relaxed">“{r.comment}”</blockquote>
             <div className="text-sm"><b>{r.author}</b><div className="text-muted">played at <Link className="underline hover:text-ink" to={`/venues/${r.venue_id}`}>{r.venue_name}</Link></div></div></li>))}
       </AutoSlider>
     </section>
@@ -210,7 +210,7 @@ export function FAQSection() {
           <div key={q} className={cx('card overflow-hidden transition', open === i && 'border-brand/50')}>
             <h3><button className="flex w-full items-center justify-between gap-4 p-4 text-left text-lg font-bold" aria-expanded={open === i} aria-controls={`faq-${i}`} id={`faq-b-${i}`} onClick={() => setOpen(open === i ? null : i)}>
               {q}<span className={cx('grid h-7 w-7 shrink-0 place-items-center rounded-full bg-surface2 text-lg transition-transform', open === i && 'rotate-45 bg-brand text-brand-ink')} aria-hidden="true">+</span></button></h3>
-            <div className={cx('grid transition-[grid-template-rows] duration-300 ease-out', open === i ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}><div id={`faq-${i}`} role="region" aria-labelledby={`faq-b-${i}`} aria-hidden={open !== i} className="overflow-hidden"><div className="px-4 pb-4 text-sm leading-relaxed text-muted">{a}</div></div></div>
+            <div className={cx('grid transition-[grid-template-rows] duration-300 ease-out', open === i ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}><div id={`faq-${i}`} role="region" aria-labelledby={`faq-b-${i}`} aria-hidden={open !== i} className="overflow-hidden"><div className={cx('px-4 pb-4 text-sm leading-relaxed text-muted', open === i && 'lp-faq-open')}>{a}</div></div></div>
           </div>))}
       </div>
     </section>
