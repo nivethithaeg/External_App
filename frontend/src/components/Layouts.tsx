@@ -508,7 +508,7 @@ export function PortalLayout({ items, groups, subtitle, notificationsPath, helpP
     </nav>
   );
   return (
-    <div data-collapsed={fancy && collapsed ? 'true' : 'false'} style={fancy ? ({ '--side-w': collapsed ? '76px' : '260px' } as React.CSSProperties) : undefined} className={cx('min-h-screen lg:grid', fancy ? 'lg:grid-cols-[var(--side-w)_1fr] side-anim' : 'lg:grid-cols-[260px_1fr]', admin && 'admin-theme', fancy && 'fancy-nav', fancy && !admin && 'owner-portal')}>
+    <div data-collapsed={fancy && collapsed ? 'true' : 'false'} style={fancy ? ({ '--side-w': collapsed ? '76px' : '260px' } as React.CSSProperties) : undefined} className={cx('min-h-screen overflow-x-clip lg:grid', fancy ? 'lg:grid-cols-[var(--side-w)_1fr] side-anim' : 'lg:grid-cols-[260px_1fr]', admin && 'admin-theme', fancy && 'fancy-nav', fancy && !admin && 'owner-portal')}>
       <aside className={cx('sticky top-0 hidden h-screen flex-col gap-5 overflow-y-auto overflow-x-hidden border-r border-line bg-surface p-4 lg:flex', fancy && 'side-enter')}>
         {fancy ? <span className="side-logo block"><span className="side-full"><Logo subtitle={subtitle} /></span><span className="side-mini"><LogoMark size={36} /></span></span> : <Logo subtitle={subtitle} />}{side}
         <div className="mt-auto space-y-2 pt-4 text-xs text-muted">

@@ -447,7 +447,7 @@ h1, h2, h3 { @apply font-display tracking-tight; }
 .bell:hover .bell-ico { animation: bellSwing .6s ease-in-out 1; }
 .bell-badge { animation: mNudge .45s cubic-bezier(.34, 1.56, .64, 1) both; }
 /* 6. page change: a light beam and a ball run along the bottom edge of the portal top bar */
-.route-sweep { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; overflow: visible; pointer-events: none; container-type: inline-size; }
+.route-sweep { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; overflow-x: clip; overflow-y: visible; /* the ball ends past the right edge: clip it so the page never gets wider than the screen */ pointer-events: none; container-type: inline-size; }
 .route-beam { position: absolute; inset: 0; width: 30%; background: linear-gradient(90deg, transparent, rgb(var(--brand) / .9), rgb(161 0 255 / .9), transparent); border-radius: 2px; animation: routeBeam .7s cubic-bezier(.45, 0, .2, 1) forwards; }
 .route-ball { position: absolute; left: 0; bottom: -5px; font-size: 11px; font-style: normal; line-height: 1; animation: routeBall .7s cubic-bezier(.45, 0, .2, 1) forwards; }
 /* 7. table rows flip in (owner portal rows also stagger, rule above) */
