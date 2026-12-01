@@ -302,7 +302,7 @@ export function CustomerLayout() {
     <div className="customer-theme min-h-screen overflow-x-clip pb-[calc(3.6rem+env(safe-area-inset-bottom))] md:pb-0">
       <header className={cx('sticky top-0 z-40 border-b bg-white/95 backdrop-blur transition-shadow duration-300 dark:bg-surface/95', scrolled ? 'border-transparent shadow-[0_6px_24px_-12px_rgb(16_27_92/.35)]' : 'border-line')}>
         <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-3 px-4">
-          <Link to="/" aria-label="PlaynX home"><Logo /></Link>
+          <Link to="/" aria-label="PlaynX home" className={cx('header-logo', scrolled && 'is-small')}><Logo /></Link>
           <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
             <NavLink to={user ? '/home' : '/'} end className={navCls}>Home</NavLink>
             {menus.map((m) => <NavMenu key={m.label} label={m.label} items={m.items} />)}

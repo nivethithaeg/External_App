@@ -145,7 +145,7 @@ export function BookingDetailPage() {
           <button onClick={() => nav(-1)} className="mb-4 text-sm text-muted hover:text-ink">← Back</button>
           <div className="grid gap-6 md:grid-cols-[1fr_300px]">
             <div className="space-y-5">
-              <Card className="space-y-4 p-6">
+              <Card className="animate-ticket space-y-4 p-6">
                 <div className="flex flex-wrap items-center gap-3"><h1 className="text-4xl font-extrabold">{b.venue_name}</h1><Badge status={b.status} /></div>
                 <dl className="grid gap-3 text-sm sm:grid-cols-2">
                   {[['When', fmtRange(b.starts_at, b.ends_at, b.timezone)], ['Area', `${b.area_name} · ${b.sport ?? ''}`], ['Booking reference', b.reference], ['Where', `${b.address}, ${b.city}`]].map(([k, v]) => <div key={k}><dt className="text-xs uppercase tracking-wide text-muted">{k}</dt><dd className="font-semibold">{v}</dd></div>)}

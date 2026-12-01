@@ -9,7 +9,7 @@ import { autoRules } from '../lib/inputRules';
 
 export function Button({ variant = 'primary', loading, children, className, disabled, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'ghost' | 'danger'; loading?: boolean }) {
   return (
-    <button {...p} disabled={disabled || loading} className={cx(variant === 'primary' ? 'btn-primary' : variant === 'danger' ? 'btn-danger' : 'btn-ghost', className)}>
+    <button {...p} disabled={disabled || loading} aria-busy={loading || undefined} className={cx(variant === 'primary' ? 'btn-primary' : variant === 'danger' ? 'btn-danger' : 'btn-ghost', className)}>
       {loading && <Spinner size={16} />}{children}
     </button>
   );
@@ -23,7 +23,7 @@ export function Spinner({ size = 24 }: { size?: number }) {
 export function Field({ label, error, hint, mandatory, soft, children }: { label: string; error?: string; hint?: string; mandatory?: boolean; soft?: boolean; children: (id: string) => ReactNode }) {
   const id = useId();
   return (
-    <div className="space-y-1.5">
+    <div className="field-wrap space-y-1.5">
       <label htmlFor={id} className={cx('block text-xs font-semibold uppercase tracking-wide text-muted', mandatory && "after:ml-1 after:font-bold after:text-danger after:content-['*']")}>{label}</label>
       {children(id)}
       {hint && !error && <p className="text-xs text-muted">{hint}</p>}
@@ -158,14 +158,18 @@ export function Modal({ open, onClose, title, children, wide, locked }: { open: 
     <div className={cx('modal-backdrop fixed inset-0 z-[80] flex items-end justify-center bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-4', themeClass())} onMouseDown={(e) => !locked && e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label={title} className={cx('card m-modal max-h-[92vh] w-full overflow-y-auto rounded-b-none p-5 sm:rounded-b-2xl', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
         <div className="mb-4 flex items-center justify-between"><h2 className="text-2xl font-bold">{title}</h2>
-          {!locked && <button onClick={onClose} aria-label="Close" className="rounded-lg p-1 text-muted hover:bg-surface2">✕</button>}</div>
+          {!locked && <button onClick={onClose} aria-label="Close" className="modal-x rounded-lg p-1 text-muted hover:bg-surface2">✕</button>}</div>
         {children}
       </div>
     </div>, document.body);
 }
 
 export function Loading({ label = 'Loading…' }: { label?: string }) {
-  return <div className="flex items-center justify-center gap-3 py-16 text-muted"><Spinner /><span>{label}</span></div>;
+  return (
+    <div className="py-10">
+      <div className="flex items-center justify-center gap-3 text-muted"><Spinner /><span className="loading-text">{label}</span></div>
+      <div aria-hidden="true" className="mx-auto mt-6 max-w-xl space-y-3 px-4">{[92, 78, 85].map((w, i) => <div key={i} className="skeleton h-3.5" style={{ width: `${w}%`, animationDelay: `${i * 120}ms` }} />)}</div>
+    </div>);
 }
 export function ErrorBox({ error, retry }: { error: unknown; retry?: () => void }) {
   return (
@@ -240,7 +244,7 @@ export function Table<T extends { id?: string }>({ columns, rows, onRow, animate
           {columns.map((c) => <th key={c.key} className={cx('border-r border-line/60 px-4 py-3 font-semibold last:border-r-0', c.className)}>{c.header}</th>)}</tr></thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={(r as any).id ?? i} onClick={onRow ? () => onRow(r) : undefined} className={cx('border-b border-line/60 last:border-0', onRow && 'cursor-pointer hover:bg-surface2/60')}>
+            <tr key={(r as any).id ?? i} onClick={onRow ? () => onRow(r) : undefined} className={cx('row-accent border-b border-line/60 last:border-0', onRow && 'cursor-pointer hover:bg-surface2/60')}>
               {columns.map((c) => <td key={c.key} className={cx('border-r border-line/60 px-4 py-3 align-middle last:border-r-0', c.className)}>{c.render ? c.render(r) : String((r as any)[c.key] ?? '—')}</td>)}
             </tr>
           ))}
