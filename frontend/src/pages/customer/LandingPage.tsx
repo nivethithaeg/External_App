@@ -4,7 +4,7 @@ import { useAuth } from '../../lib/auth';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Reveal } from '../../components/Motion';
 import { FAQSection, Testimonials } from './Landing';
-import { HowSection, OwnersSection, SectionBar, SportsSection } from './LandingSections';
+import { HowSection, OwnersSection, SportsSection } from './LandingSections';
 import { cx } from '../../lib/utils';
 
 /*
@@ -152,8 +152,6 @@ export function LandingPage() {
 
       </section>
 
-      <SectionBar />
-
       {/* ------------------------------------------------ switch sides */}
       <section id="sides" aria-labelledby="sides-h" className="scroll-mt-24">
         <div className="flex flex-wrap items-end justify-between gap-6">
@@ -243,7 +241,7 @@ export function LandingPage() {
 
       <SportsSection />
       <Testimonials />
-      <div id="faq" className="scroll-mt-36"><FAQSection /></div>
+      <div id="faq" className="scroll-mt-24"><FAQSection /></div>
 
       {/* ------------------------------------------------ get started */}
       <section aria-labelledby="start-h" className="brand-panel lp-cta relative overflow-hidden p-8 text-center sm:p-14">

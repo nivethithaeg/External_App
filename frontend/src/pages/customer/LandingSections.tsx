@@ -4,33 +4,11 @@ import { Reveal, CountUp } from '../../components/Motion';
 import { cx } from '../../lib/utils';
 
 /*
- * Landing page sections taken from the PlaynX marketing site: a section bar (Venue owners, How it works, Sports, FAQ),
- * For turf owners, How PlaynX works, and Every sport. One app. The dashboard is an illustration with made-up numbers.
+ * Landing page sections taken from the PlaynX marketing site (linked from the header next to Home): For turf owners, How PlaynX works, and Every sport. One app. The dashboard is an illustration with made-up numbers.
  */
 
 const Kicker = ({ children, className }: { children: ReactNode; className?: string }) => <p className={cx('lp-eyebrow mb-3 text-xs font-bold uppercase tracking-[.25em] text-[#7200FF] dark:text-[#C9A6FF]', className)}>{children}</p>;
 const Grad = ({ children }: { children: ReactNode }) => <span className="lp-grad bg-gradient-to-r from-[#7200FF] via-[#A100FF] to-[#FF8C00] bg-clip-text text-transparent">{children}</span>;
-
-/** the section bar under the hero; the links jump to the sections on this page */
-export const SECTION_LINKS: [string, string][] = [['venue-owners', 'Venue owners'], ['how', 'How it works'], ['sports', 'Sports'], ['faq', 'FAQ']];
-export function SectionBar() {
-  const [on, setOn] = useState('');
-  useEffect(() => { // the section on screen is highlighted
-    if (typeof IntersectionObserver === 'undefined') return;
-    const io = new IntersectionObserver((es) => { es.forEach((e) => { if (e.isIntersecting) setOn(e.target.id); }); }, { rootMargin: '-40% 0px -55% 0px' });
-    SECTION_LINKS.forEach(([id]) => { const el = document.getElementById(id); if (el) io.observe(el); });
-    return () => io.disconnect();
-  }, []);
-  return (
-    <nav aria-label="On this page" className="sticky top-[80px] z-30 mx-auto w-fit max-w-full">
-      <div className="lp-secbar flex gap-1 overflow-x-auto rounded-full bg-gradient-to-r from-[#101B5C] via-[#1D1A86] to-[#4B0FD6] p-1.5 shadow-[0_14px_30px_-14px_rgb(16_27_92/.8)]">
-        {SECTION_LINKS.map(([id, label]) => (
-          <a key={id} href={`#${id}`} aria-current={on === id ? 'true' : undefined}
-            className={cx('whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-200 sm:px-5', on === id ? 'bg-white text-[#101B5C]' : 'text-white/85 hover:bg-white/10 hover:text-white')}>{label}</a>))}
-      </div>
-    </nav>
-  );
-}
 
 /* ------------------------------------------------------------------ For turf owners */
 const OWNER_POINTS: [string, string][] = [
@@ -45,7 +23,7 @@ const inr = (n: number) => Math.round(n).toLocaleString('en-IN');
 
 export function OwnersSection() {
   return (
-    <section id="venue-owners" aria-labelledby="owners-h" className="scroll-mt-36">
+    <section id="venue-owners" aria-labelledby="owners-h" className="scroll-mt-24">
       <div className="grid items-center gap-12 lg:grid-cols-2">
         <div>
           <Reveal><Kicker>For turf owners</Kicker>
@@ -98,7 +76,7 @@ export function HowSection() {
     io.observe(ref.current); return () => io.disconnect();
   }, [seen]);
   return (
-    <section id="how" aria-labelledby="how-h" className="scroll-mt-36">
+    <section id="how" aria-labelledby="how-h" className="scroll-mt-24">
       <Reveal className="text-center"><Kicker className="justify-center">How PlaynX works</Kicker>
         <h2 id="how-h" className="font-display text-3xl font-extrabold tracking-tight sm:text-5xl">Book your game in <Grad>4 simple steps</Grad></h2></Reveal>
       <div ref={ref} className={cx('lp-steps relative mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4', seen && 'is-seen')}>
@@ -134,7 +112,7 @@ const SPORT_CARDS: Court[] = [
 ];
 export function SportsSection() {
   return (
-    <section id="sports" aria-labelledby="sports-h" className="scroll-mt-36">
+    <section id="sports" aria-labelledby="sports-h" className="scroll-mt-24">
       <Reveal className="text-center"><Kicker className="justify-center">Choose your game</Kicker>
         <h2 id="sports-h" className="font-display text-3xl font-extrabold tracking-tight sm:text-5xl">Every sport. <Grad>One app.</Grad></h2></Reveal>
       <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">

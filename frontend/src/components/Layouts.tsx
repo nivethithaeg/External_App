@@ -127,6 +127,9 @@ const sheetCls = ({ isActive }: { isActive: boolean }) => cx('rounded-lg px-3 py
 const navCls = ({ isActive }: { isActive: boolean }) => cx('relative rounded-lg px-3 py-2 text-sm font-semibold transition after:absolute after:inset-x-3 after:-bottom-[17px] after:h-0.5 after:rounded after:bg-brand after:transition-transform after:duration-300', isActive ? 'text-ink after:scale-x-100' : 'text-muted after:scale-x-0 hover:text-ink hover:after:scale-x-50');
 
 type MenuItem = { to: string; label: string };
+/** sections of the landing page (/), linked from the header next to Home */
+const LANDING_SECTIONS: [string, string][] = [['venue-owners', 'Venue owners'], ['how', 'How it works'], ['sports', 'Sports'], ['faq', 'FAQ']];
+const onSection = (loc: { pathname: string; hash: string }, id: string) => loc.pathname === '/' && loc.hash === `#${id}`;
 const MENUS: { label: string; items: MenuItem[]; auth?: boolean; needsOffers?: boolean }[] = [
   { label: 'Bookings', auth: true, items: [{ to: '/bookings', label: 'My Bookings' }, { to: '/favourites', label: 'Favourites' }] },
   { label: 'Offers', needsOffers: true, items: [{ to: '/offers', label: 'Offers & Coupons' }] }, // shown only while at least one coupon is live
@@ -304,7 +307,8 @@ export function CustomerLayout() {
         <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-3 px-4">
           <Link to="/" aria-label="PlaynX home" className={cx('header-logo', scrolled && 'is-small')}><Logo /></Link>
           <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
-            <NavLink to={user ? '/home' : '/'} end className={navCls}>Home</NavLink>
+            <NavLink to={user ? '/home' : '/'} end className={(a) => navCls({ isActive: a.isActive && !LANDING_SECTIONS.some(([id]) => onSection(loc, id)) })}>Home</NavLink>
+            <span className="hidden items-center gap-1 lg:flex">{LANDING_SECTIONS.map(([id, label]) => <Link key={id} to={`/#${id}`} aria-current={onSection(loc, id) ? 'location' : undefined} className={navCls({ isActive: onSection(loc, id) })}>{label}</Link>)}</span>
             {menus.map((m) => <NavMenu key={m.label} label={m.label} items={m.items} />)}
           </nav>
           <div className="flex items-center gap-2">
@@ -325,6 +329,7 @@ export function CustomerLayout() {
           <button type="button" className="absolute inset-0 bg-black/60" aria-label="Close menu" onClick={() => setOpen(false)} />
           <nav className="absolute inset-x-0 bottom-[calc(3.6rem+env(safe-area-inset-bottom))] max-h-[75vh] animate-slide overflow-y-auto rounded-t-2xl border border-line bg-surface p-4 text-ink shadow-2xl" aria-label="Mobile">
             <NavLink to={user ? '/home' : '/'} end className={sheetCls}>Home</NavLink>
+            <div className="grid grid-cols-2 gap-1">{LANDING_SECTIONS.map(([id, label]) => <Link key={id} to={`/#${id}`} onClick={() => setOpen(false)} className={sheetCls({ isActive: onSection(loc, id) })}>{label}</Link>)}</div>
             {menus.map((m) => <div key={m.label}><p className="px-3 pt-3 text-xs font-bold uppercase tracking-wider text-muted">{m.label}</p><div className="grid grid-cols-2 gap-1">{m.items.map((it) => <NavLink key={it.to} to={it.to} className={sheetCls}>{it.label}</NavLink>)}</div></div>)}
             {user && <div><p className="px-3 pt-3 text-xs font-bold uppercase tracking-wider text-muted">Account</p><div className="grid grid-cols-2 gap-1">{ACCOUNT_ITEMS.map((it) => <NavLink key={it.to} to={it.to} className={sheetCls}>{it.label}</NavLink>)}</div></div>}
             {user ? <button type="button" className="btn-ghost mt-4 w-full" onClick={() => { setOpen(false); logoutAsk.ask(); }}>Log out</button> : <div className="mt-4 grid grid-cols-2 gap-2"><Link to="/login" className="btn-ghost">Log in</Link><Link to="/register" className="btn-primary">Sign up</Link></div>}

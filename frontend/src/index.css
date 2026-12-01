@@ -683,10 +683,7 @@ nav[aria-label='Tabs'] a[aria-current='page'] > svg { animation: tabPop .35s cub
 @keyframes lpBorder { to { background-position: 200% 0; } }
 .lp-cta::before { background: linear-gradient(90deg, #7200FF, #A100FF, #FF8C00, #A100FF, #7200FF) !important; background-size: 200% 100% !important; animation: lpBorder 6s linear infinite; }
 
-/* ---------------- landing sections from the marketing site: section bar, owners, how it works, sports (reduced motion: off) */
-@keyframes lpBarIn { from { opacity: 0; transform: translateY(-10px) scale(.96); } to { opacity: 1; transform: none; } }
-.lp-secbar { animation: lpBarIn .6s cubic-bezier(.22, 1, .36, 1) .6s both; scrollbar-width: none; }
-.lp-secbar::-webkit-scrollbar { display: none; }
+/* ---------------- landing sections from the marketing site: owners, how it works, sports (reduced motion: off) */
 .lp-owner-pt { transition: transform .3s cubic-bezier(.22, 1, .36, 1), border-color .3s ease; }
 .lp-owner-pt:hover { transform: translateX(6px); border-color: rgb(255 140 0 / .5); }
 @keyframes lpOwnBar { from { transform: scaleY(0); } to { transform: scaleY(1); } }
