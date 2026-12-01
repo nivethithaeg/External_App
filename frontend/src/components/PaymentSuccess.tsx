@@ -77,7 +77,7 @@ export function PaymentSuccess({ onDashboard, onClose, bookingId }: { onDashboar
               initial={reduce ? false : { pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ delay: 0.85, duration: 0.4, ease: 'easeOut' }} />
           </svg>
         </motion.div>
-        <motion.h2 id="pay-ok-h" className="mt-7 font-display text-3xl font-extrabold text-white sm:text-4xl" {...fade(1.0, 0.5)}
+        <motion.h2 id="pay-ok-h" className="mt-7 font-display text-3xl font-extrabold !text-white sm:text-4xl" {...fade(1.0, 0.5)}
           {...(reduce ? {} : { animate: { opacity: 1, y: 0, scale: [1, 1.05, 1] }, transition: { delay: 1.0, duration: 0.5, ease: 'easeOut', scale: { delay: 1.4, duration: 0.4 } } })}>Payment Succeeded!</motion.h2>
         <motion.p id="pay-ok-d" className="mx-auto mt-3 max-w-xs text-sm leading-relaxed text-[#B8BCC2]" {...fade(1.4, 0.4, 8)}>
           Your transaction was completed successfully. Thank you for your purchase!</motion.p>
