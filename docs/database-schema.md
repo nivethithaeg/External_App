@@ -435,7 +435,6 @@ Every booking: slot time range, status, prices, discount, commission, owner amou
 | `owner_amount` | numeric |  |
 | `coupon_id` | uuid | FK → coupons, ? |
 | `notes` | text | ? |
-| `qr_token` | text | ? |
 | `expires_at` | timestamptz | ? |
 | `cancelled_at` | timestamptz | ? |
 | `cancel_reason` | text | ? |

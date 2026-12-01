@@ -9,7 +9,7 @@ beforeEach(() => { env.clock.offsetMs = 0; });
 const hour = 3600000;
 const paid = async (c: any, day: number, hhmm: string) => { const r = await startBooking(env, c, fx, ist(dateIn(day), hhmm)); await pay(env, c, r.booking.body.bookingId, r.booking.body.order.id); return r.booking.body.bookingId as string; };
 const move = (c: any, id: string, day: number, hhmm: string) => request(env.app).post(`/api/bookings/${id}/reschedule`).set(c.auth).send({ startsAt: ist(dateIn(day), hhmm) });
-const row = async (id: string) => (await env.db.query('SELECT lower(during) AS s, reschedule_count, previous_starts_at, qr_token, reference, status FROM bookings WHERE id=$1', [id])).rows[0];
+const row = async (id: string) => (await env.db.query('SELECT lower(during) AS s, reschedule_count, previous_starts_at, reference, status FROM bookings WHERE id=$1', [id])).rows[0];
 
 describe('rescheduling a booking', () => {
   it('moves a paid booking to another free slot at the same price, keeping its reference and QR pass, and tells both sides', async () => {
@@ -20,7 +20,7 @@ describe('rescheduling a booking', () => {
     const after = await row(id);
     expect(new Date(after.s).toISOString()).toBe(new Date(ist(dateIn(11), '12:00')).toISOString()); expect(after.reschedule_count).toBe(1);
     expect(new Date(after.previous_starts_at).toISOString()).toBe(new Date(ist(dateIn(10), '10:00')).toISOString());
-    expect(after.qr_token).toBe(before.qr_token); expect(after.status).toBe('confirmed');
+    expect(after.status).toBe('confirmed');
     const note = (uid: string, type: string) => env.db.query(`SELECT 1 FROM notifications WHERE user_id=$1 AND type=$2`, [uid, type]);
     expect((await note(c.id, 'booking_rescheduled')).rows).toHaveLength(1); expect((await note(fx.owner.id, 'owner_booking_rescheduled')).rows).toHaveLength(1);
     // the old slot is free again, the new one is taken

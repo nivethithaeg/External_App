@@ -384,7 +384,6 @@ The most important table. One row per booking (also blocked slots, offline walk-
 | `owner_amount` | numeric | Owner share in rupees (total - commission) |
 | `coupon_id` | uuid ? | Coupon used |
 | `notes` | text ? | Free text |
-| `qr_token` | text ? | Not used any more (the QR feature was removed) |
 | `expires_at` | timestamptz ? | Unpaid booking is released after this |
 | `cancelled_at` | timestamptz ? | When cancelled |
 | `cancel_reason` | text ? | Why |

@@ -100,10 +100,10 @@ export async function createBooking(ctx: Ctx, user: AuthUser, input: { lockId: s
 
     const b = await q.query(
       `INSERT INTO bookings (reference, customer_id, venue_id, area_id, sport_id, during, status, subtotal, discount, venue_discount, total, wallet_amount,
-         commission_rate, commission_amount, owner_amount, coupon_id, qr_token, expires_at, addons_total, advance_amount, amount_paid)
-       VALUES ($1,$2,$3,$4,$5,tstzrange($6::timestamptz,$7::timestamptz,'[)'),$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING id`,
+         commission_rate, commission_amount, owner_amount, coupon_id, expires_at, addons_total, advance_amount, amount_paid)
+       VALUES ($1,$2,$3,$4,$5,tstzrange($6::timestamptz,$7::timestamptz,'[)'),$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING id`,
       [ref, user.id, ac.venue.id, lock.area_id, lock.sport_id, start.toISOString(), end.toISOString(), free ? 'confirmed' : 'pending',
-       subtotal, discount, venueDiscount, total, walletUse, rate, commission, round2(total - commission), couponId, crypto.randomBytes(24).toString('hex'), lock.expires_at, addonsTotal, advance, advance]);
+       subtotal, discount, venueDiscount, total, walletUse, rate, commission, round2(total - commission), couponId, lock.expires_at, addonsTotal, advance, advance]);
     if (walletUse > 0 && !(await walletDebit(q, { userId: user.id, amount: walletUse, kind: 'booking_payment', note: `Booking ${ref}`, bookingId: b.rows[0].id, now }))) throw conflict('Your wallet balance changed. Please try again.', 'wallet_changed');
     await q.query('DELETE FROM slot_locks WHERE id=$1', [lock.id]);
 
@@ -185,10 +185,10 @@ export async function createSeries(ctx: Ctx, user: AuthUser, input: { areaId: st
       const t = totals[i]; const w = round2(Math.min(walletLeft, t.total)); walletLeft = round2(walletLeft - w);
       const commission = round2((t.total * rate) / 100); const ref = reference();
       const b = (await q.query(
-        `INSERT INTO bookings (reference, customer_id, venue_id, area_id, sport_id, during, status, subtotal, discount, venue_discount, total, wallet_amount, commission_rate, commission_amount, owner_amount, qr_token, expires_at, series_id, series_index, pay_booking_id)
-         VALUES ($1,$2,$3,$4,$5,tstzrange($6::timestamptz,$7::timestamptz,'[)'),$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING id`,
+        `INSERT INTO bookings (reference, customer_id, venue_id, area_id, sport_id, during, status, subtotal, discount, venue_discount, total, wallet_amount, commission_rate, commission_amount, owner_amount, expires_at, series_id, series_index, pay_booking_id)
+         VALUES ($1,$2,$3,$4,$5,tstzrange($6::timestamptz,$7::timestamptz,'[)'),$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
         [ref, user.id, ac.venue.id, input.areaId, input.sportId, plan[i].qt.startsAt.toISOString(), plan[i].qt.endsAt.toISOString(), free ? 'confirmed' : 'pending', t.subtotal, t.venueDiscount, t.venueDiscount, t.total, w, rate, commission, round2(t.total - commission),
-         crypto.randomBytes(24).toString('hex'), free ? null : expires.toISOString(), series, i, anchor])).rows[0].id as string;
+         free ? null : expires.toISOString(), series, i, anchor])).rows[0].id as string;
       if (i === 0) { anchor = b; await q.query('UPDATE bookings SET pay_booking_id=$1 WHERE id=$1', [b]); }
       if (w > 0 && !(await walletDebit(q, { userId: user.id, amount: w, kind: 'booking_payment', note: `Booking ${ref}`, bookingId: b, now }))) throw conflict('Your wallet balance changed. Please try again.', 'wallet_changed');
       bookings.push({ id: b, reference: ref, startsAt: plan[i].qt.startsAt.toISOString(), total: t.total });

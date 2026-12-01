@@ -1,6 +1,5 @@
 // Test-only: walk-in bookings can no longer be made in the app, but older ones (and venue events, also source 'offline') are still edited,
 // paid and cancelled there. This puts one in the database the way the old "Add offline booking" did, so those paths stay tested.
-import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import type { Ctx, AuthUser } from '../src/types.js';
 import { HttpError, badRequest, conflict, forbidden } from '../src/errors.js';
@@ -35,10 +34,10 @@ async function createOfflineBooking(ctx: Ctx, owner: AuthUser, input: OfflineBoo
     const paid = round2(Math.min(total, input.amountPaid ?? (input.paymentMethod === 'unpaid' ? 0 : total)));
     const ref = reference();
     const b = (await q.query(
-      `INSERT INTO bookings (reference, customer_id, venue_id, area_id, sport_id, during, status, subtotal, discount, total, commission_rate, commission_amount, owner_amount, notes, qr_token,
+      `INSERT INTO bookings (reference, customer_id, venue_id, area_id, sport_id, during, status, subtotal, discount, total, commission_rate, commission_amount, owner_amount, notes,
                              source, walkin_name, walkin_phone, walkin_email, payment_method, amount_paid, opponent_name, opponent_phone, event_kind, event_title, walkin_city, opponent1_name, opponent1_phone, opponent1_city, opponent_city)
-       VALUES ($1,NULL,$2,$3,$4,tstzrange($5::timestamptz,$6::timestamptz,'[)'),'confirmed',$7,$8,$9,0,0,$9,$10,$11,'offline',$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25) RETURNING id, reference`,
-      [ref, ac.venue.id, input.areaId, input.sportId, ...range, subtotal, discount, total, input.notes ?? null, crypto.randomBytes(24).toString('hex'),
+       VALUES ($1,NULL,$2,$3,$4,tstzrange($5::timestamptz,$6::timestamptz,'[)'),'confirmed',$7,$8,$9,0,0,$9,$10,'offline',$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24) RETURNING id, reference`,
+      [ref, ac.venue.id, input.areaId, input.sportId, ...range, subtotal, discount, total, input.notes ?? null,
        input.customerName, input.customerPhone, input.customerEmail || null, input.paymentMethod, paid, input.opponentName || null, input.opponentPhone || null, input.eventKind ?? null, input.eventTitle || null, input.customerCity || null, input.opponent1Name || null, input.opponent1Phone || null, input.opponent1City || null, input.opponentCity || null])).rows[0];
     for (const [n, m, c] of [[input.opponentName, input.opponentPhone, input.opponentCity], [input.opponent1Name, input.opponent1Phone, input.opponent1City]] as const) if (n && m) await q.query(`INSERT INTO owner_customers (owner_id, name, mobile, city, source) VALUES ($1,$2,$3,$4,'opponent') ON CONFLICT (owner_id, mobile) DO NOTHING`, [owner.id, n, m, c || null]);
     if (paid > 0) await q.query(`INSERT INTO booking_payments (booking_id, amount, mode, note, recorded_by) VALUES ($1,$2,$3,'Recorded when the booking was made',$4)`, [b.id, paid, input.paymentMethod === 'unpaid' ? 'offline' : input.paymentMethod, owner.id]);
