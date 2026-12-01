@@ -153,7 +153,7 @@ export function LandingPage() {
       </section>
 
       {/* ------------------------------------------------ switch sides */}
-      <section id="sides" aria-labelledby="sides-h" className="scroll-mt-24">
+      <section id="sides" aria-labelledby="sides-h" className="scroll-mt-32 lg:scroll-mt-24">
         <div className="flex flex-wrap items-end justify-between gap-6">
           <div><Eyebrow>Switch sides</Eyebrow>
             <h2 id="sides-h" className="font-display text-3xl font-extrabold tracking-tight sm:text-5xl">What you can do as a <Grad>{side === 'player' ? 'player' : 'venue owner'}</Grad></h2></div>
@@ -241,7 +241,7 @@ export function LandingPage() {
 
       <SportsSection />
       <Testimonials />
-      <div id="faq" className="scroll-mt-24"><FAQSection /></div>
+      <div id="faq" className="scroll-mt-32 lg:scroll-mt-24"><FAQSection /></div>
 
       {/* ------------------------------------------------ get started */}
       <section aria-labelledby="start-h" className="brand-panel lp-cta relative overflow-hidden p-8 text-center sm:p-14">

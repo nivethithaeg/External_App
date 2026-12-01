@@ -129,6 +129,7 @@ const navCls = ({ isActive }: { isActive: boolean }) => cx('relative rounded-lg 
 type MenuItem = { to: string; label: string };
 /** sections of the landing page (/), linked from the header next to Home */
 const LANDING_SECTIONS: [string, string][] = [['venue-owners', 'Venue owners'], ['how', 'How it works'], ['sports', 'Sports'], ['faq', 'FAQ']];
+const stripCls = (on: boolean) => cx('shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-colors duration-200', on ? 'bg-brand text-brand-ink' : 'bg-surface2 text-muted active:text-ink');
 const onSection = (loc: { pathname: string; hash: string }, id: string) => loc.pathname === '/' && loc.hash === `#${id}`;
 const MENUS: { label: string; items: MenuItem[]; auth?: boolean; needsOffers?: boolean }[] = [
   { label: 'Bookings', auth: true, items: [{ to: '/bookings', label: 'My Bookings' }, { to: '/favourites', label: 'Favourites' }] },
@@ -320,6 +321,11 @@ export function CustomerLayout() {
             </>) : (<><Link to="/login" className="btn-ghost !py-2 hidden md:inline-flex">Log in</Link><Link to="/register" className="btn-primary !py-2 hidden sm:inline-flex">Sign up</Link></>)}
           </div>
         </div>
+        {/* phones and tablets: the landing page sections as a scrollable row under the logo */}
+        <nav aria-label="Sections" className="no-scrollbar -mt-1 flex gap-1 overflow-x-auto px-3 pb-2 lg:hidden">
+          <NavLink to={user ? '/home' : '/'} end className={(a) => stripCls(a.isActive && !LANDING_SECTIONS.some(([id]) => onSection(loc, id)))}>Home</NavLink>
+          {LANDING_SECTIONS.map(([id, label]) => <Link key={id} to={`/#${id}`} aria-current={onSection(loc, id) ? 'location' : undefined} className={stripCls(onSection(loc, id))}>{label}</Link>)}
+        </nav>
       </header>
       <VerifyBanner />
       <main className="mx-auto max-w-7xl px-4 py-8"><BackButton home={user?.role === 'customer' ? '/home' : '/'} alsoHome={user?.role === 'customer' ? ['/'] : []} /><PageTransition routeKey={loc.pathname}><Outlet /></PageTransition></main>

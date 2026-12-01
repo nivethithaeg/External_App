@@ -711,3 +711,6 @@ nav[aria-label='Tabs'] a[aria-current='page'] > svg { animation: tabPop .35s cub
 .lp-sport:hover .lp-court-ball { animation: lpCourtBall 2.4s ease-in-out infinite; }
 .lp-sport-go { transition: transform .3s cubic-bezier(.34, 1.56, .64, 1), background-color .3s ease, color .3s ease; }
 .lp-sport:hover .lp-sport-go { transform: translateX(4px) rotate(-30deg); background: var(--a); color: #fff; border-color: transparent; }
+/* a row that scrolls sideways without showing a scrollbar (mobile header sections) */
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

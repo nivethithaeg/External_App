@@ -23,7 +23,7 @@ const inr = (n: number) => Math.round(n).toLocaleString('en-IN');
 
 export function OwnersSection() {
   return (
-    <section id="venue-owners" aria-labelledby="owners-h" className="scroll-mt-24">
+    <section id="venue-owners" aria-labelledby="owners-h" className="scroll-mt-32 lg:scroll-mt-24">
       <div className="grid items-center gap-12 lg:grid-cols-2">
         <div>
           <Reveal><Kicker>For turf owners</Kicker>
@@ -76,7 +76,7 @@ export function HowSection() {
     io.observe(ref.current); return () => io.disconnect();
   }, [seen]);
   return (
-    <section id="how" aria-labelledby="how-h" className="scroll-mt-24">
+    <section id="how" aria-labelledby="how-h" className="scroll-mt-32 lg:scroll-mt-24">
       <Reveal className="text-center"><Kicker className="justify-center">How PlaynX works</Kicker>
         <h2 id="how-h" className="font-display text-3xl font-extrabold tracking-tight sm:text-5xl">Book your game in <Grad>4 simple steps</Grad></h2></Reveal>
       <div ref={ref} className={cx('lp-steps relative mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4', seen && 'is-seen')}>
@@ -112,7 +112,7 @@ const SPORT_CARDS: Court[] = [
 ];
 export function SportsSection() {
   return (
-    <section id="sports" aria-labelledby="sports-h" className="scroll-mt-24">
+    <section id="sports" aria-labelledby="sports-h" className="scroll-mt-32 lg:scroll-mt-24">
       <Reveal className="text-center"><Kicker className="justify-center">Choose your game</Kicker>
         <h2 id="sports-h" className="font-display text-3xl font-extrabold tracking-tight sm:text-5xl">Every sport. <Grad>One app.</Grad></h2></Reveal>
       <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
