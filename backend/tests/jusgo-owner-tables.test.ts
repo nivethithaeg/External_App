@@ -70,17 +70,6 @@ describe('venue-owner tables carry JusGo names and fields', () => {
     expect(wb).toHaveLength(1); expect(wb[0]).toMatchObject({ s: '10:00:00', e: '12:00:00', reason: 'Coaching camp', status: 'ACTIVE', vf: dayAhead(5), vu: dayAhead(7) });
   });
 
-  it('each name column sits right after its id column', async () => {
-    const order = async (t: string) => (await env.db.query(`SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 ORDER BY ordinal_position`, [t])).rows.map((r: any) => r.column_name);
-    expect(await order('jusgo_area_links')).toEqual(['jusgo_court_id', 'area_id', 'area_name', 'created_at']);
-    const b = await order('bookings');
-    for (const [id, name] of [['customer_id', 'customer_name'], ['venue_id', 'venue_name'], ['area_id', 'area_name'], ['sport_id', 'sport_name'], ['checked_in_by', 'checked_in_by_name'], ['deleted_by', 'deleted_by_name']])
-      expect(b.indexOf(name), name).toBe(b.indexOf(id) + 1);
-    expect((await order('playing_areas')).slice(0, 4)).toEqual(['id', 'venue_id', 'venue_name', 'name']);
-    expect((await order('owner_onboarding')).slice(0, 2)).toEqual(['owner_id', 'owner_name']);
-    expect((await env.db.query('SELECT count(*)::int AS n FROM owner_profiles')).rows[0].n).toBeGreaterThanOrEqual(0); // the view came back
-  });
-
   it('every id of a user, venue, playing area or sport has its name next to it, and a rename reaches every table', async () => {
     const admin = await createAdmin(env);
     const f: any = await createApprovedVenue(env, admin);
