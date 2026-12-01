@@ -48,6 +48,14 @@ describe('game reminders', () => {
     expect(await reminders(c.id)).toEqual(['Your game is tomorrow']); // once, even though maintenance ran twice
     env.clock.offsetMs = start - 90 * 60000 - Date.now(); await runMaintenance(env.ctx); await runMaintenance(env.ctx);
     expect(await reminders(c.id)).toEqual(['Your game is tomorrow', 'Your game starts soon']);
+    // the reminder email carries the booking details box and the button to the booking, like the confirmation email
+    const ref = (await env.db.query('SELECT reference FROM bookings WHERE id=$1', [r.booking.body.bookingId])).rows[0].reference;
+    const mail = env.emails.find((m) => m.to === c.email && m.subject === 'Your game is tomorrow')!;
+    expect(mail.html).toContain('Booking Details'); expect(mail.html).toContain('Booking ID'); expect(mail.html).toContain(ref);
+    expect(mail.html).toContain(`/bookings/${r.booking.body.bookingId}`);
+    // the owner's "New booking" email shows the amount the way people read it
+    const ownerMail = env.emails.find((m) => m.to === fx.owner.email && m.subject === 'New booking' && m.html.includes(ref))!;
+    expect(ownerMail.html).toContain('(₹1,200)'); expect(ownerMail.html).not.toContain('(₹1200)');
   });
 
   it('sends only the near reminder for a booking made inside the last day, and none for a cancelled one', async () => {

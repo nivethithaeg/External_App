@@ -7,7 +7,7 @@ import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import { csv, page, parse } from '../lib/http.js';
 import { syncAccount } from '../lib/accounts.js';
 import { audit } from '../lib/audit.js';
-import { cancelBooking, issueRefund, retryRefund } from '../lib/bookings.js';
+import { cancelBooking, inr, issueRefund, retryRefund } from '../lib/bookings.js';
 import { checkedFile, upload } from '../lib/upload.js';
 import { escrowByOwner, emptyEscrow, holdHours } from '../lib/escrow.js';
 import { MANUAL_CHECKS, reviewChecklist, venueScore } from '../lib/venueQuality.js';
@@ -442,7 +442,7 @@ export function adminRoutes(ctx: Ctx) {
     const { rows } = await ctx.db.query(`UPDATE owner_payouts SET status=$2, reference=COALESCE($3,reference), paid_at=CASE WHEN $2='paid' THEN now() ELSE paid_at END WHERE id=$1 AND status='pending' RETURNING *`, [parse(z.uuid(), req.params.id), b.status, b.reference ?? null]);
     if (!rows[0]) throw notFound('Pending payout not found');
     await audit(ctx.db, req, `payout.${b.status}`, 'payout', rows[0].id);
-    await ctx.notifier.notify(rows[0].owner_id, { title: `Payout ${b.status}`, type: 'payout', body: `Your payout of ₹${rows[0].amount} is ${b.status}.`, email: true });
+    await ctx.notifier.notify(rows[0].owner_id, { title: `Payout ${b.status}`, type: 'payout', body: `Your payout of ${inr(rows[0].amount)} is ${b.status}.`, email: true });
     res.json({ payout: rows[0] });
   });
 

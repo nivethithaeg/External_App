@@ -3,6 +3,7 @@ import type { Ctx } from '../types.js';
 import { HttpError, conflict, notFound } from '../errors.js';
 import { escrowByOwner, emptyEscrow, holdHours } from './escrow.js';
 import { getSetting } from './settings.js';
+import { inr } from './bookings.js';
 
 export interface PayoutRequest { payoutId: string; ownerId: string; name: string; accountNumber: string; ifsc: string; amountInr: number; fundAccountId?: string | null }
 export interface PayoutProvider {
@@ -79,7 +80,7 @@ export async function settlePayout(ctx: Ctx, gatewayPayoutId: string, outcome: {
   const row = r.rows[0];
   if (!row) return;
   await ctx.notifier.notify(row.owner_id, { title: outcome.ok ? 'Payout sent' : 'Payout failed', type: 'payout', email: true,
-    body: outcome.ok ? `Your payout of ₹${row.amount} has been sent to your bank account.` : `Your payout of ₹${row.amount} could not be completed (${outcome.reason}). PlaynX will retry.` });
+    body: outcome.ok ? `Your payout of ${inr(row.amount)} has been sent to your bank account.` : `Your payout of ${inr(row.amount)} could not be completed (${outcome.reason}). PlaynX will retry.` });
 }
 
 /** Optional scheduled job: pays every owner whose released balance reaches the minimum. Off unless an admin turns it on and the bank account is set up. */

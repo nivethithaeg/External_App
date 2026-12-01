@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+/** an amount in rupees as people read it: ₹1,000 (not ₹1000) */
+export const inr = (n: number | string) => `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 import type { Ctx, AuthUser } from '../types.js';
 import type { Queryable } from '../db.js';
 import { HttpError, badRequest, conflict, forbidden, notFound } from '../errors.js';
@@ -141,7 +143,7 @@ export async function refundSplitPayments(ctx: Ctx, bookingId: string, reason: s
   const b = (await ctx.db.query('SELECT reference FROM bookings WHERE id=$1', [bookingId])).rows[0];
   for (const p of pays) {
     await issueRefund(ctx, { bookingId, paymentRowId: p.id, amount: null, reason, requestedBy: null });
-    if (p.payer_id) await ctx.notifier.notify(p.payer_id, { title: 'Your share was refunded', type: 'booking_cancelled', email: true, body: `Booking ${b?.reference ?? ''} did not go ahead (${reason.toLowerCase()}). Your ₹${p.amount} is being refunded.` });
+    if (p.payer_id) await ctx.notifier.notify(p.payer_id, { title: 'Your share was refunded', type: 'booking_cancelled', email: true, body: `Booking ${b?.reference ?? ''} did not go ahead (${reason.toLowerCase()}). Your ${inr(p.amount)} is being refunded.` });
   }
   return pays.length;
 }
@@ -222,7 +224,7 @@ async function afterSeriesConfirmed(ctx: Ctx, seriesId: string) {
   await ctx.notifier.notify(first.customer_id, { title: 'Weekly booking confirmed', type: 'booking_confirmed', email: true,
     body: `${first.venue_name} (${first.area_name}): ${rows.length} weekly games from ${fmt(new Date(first.s), first.timezone)}. First reference ${first.reference}.`, data: { bookingId: first.id } });
   await ctx.notifier.notify(first.owner_id, { title: 'New weekly booking', type: 'owner_new_booking', email: true,
-    body: `${first.area_name} booked for ${rows.length} weeks from ${fmt(new Date(first.s), first.timezone)} (₹${sum} in all). First ref ${first.reference}.`, data: { bookingId: first.id } });
+    body: `${first.area_name} booked for ${rows.length} weeks from ${fmt(new Date(first.s), first.timezone)} (${inr(sum)} in all). First ref ${first.reference}.`, data: { bookingId: first.id } });
 }
 
 async function releaseCoupon(q: Queryable, bookingId: string) {
@@ -308,7 +310,7 @@ async function afterConfirmed(ctx: Ctx, bookingId: string) {
   });
   await ctx.notifier.notify(b.owner_id, {
     title: 'New booking', type: 'owner_new_booking', email: true,
-    body: `${b.area_name} booked for ${when} (₹${b.total}). Ref ${b.reference}.`, data: { bookingId: b.id },
+    body: `${b.area_name} booked for ${when} (${inr(b.total)}). Ref ${b.reference}.`, data: { bookingId: b.id },
   });
 }
 
@@ -397,7 +399,7 @@ export async function cancelBooking(ctx: Ctx, user: AuthUser, bookingId: string,
   }
   if (!info.byVenue && info.b.owner_id) await ctx.notifier.notify(info.b.owner_id, {
     title: 'Booking cancelled', type: 'booking_cancelled', email: true, data: { bookingId },
-    body: `Booking ${info.b.reference} at ${info.b.venue_name} was cancelled by the customer.${info.refund > 0 ? ` A refund of ₹${info.refund} has been initiated.` : ''}`,
+    body: `Booking ${info.b.reference} at ${info.b.venue_name} was cancelled by the customer.${info.refund > 0 ? ` A refund of ${inr(info.refund)} has been initiated.` : ''}`,
   });
   return { status: 'cancelled', refundAmount: info.paid ? info.refund : 0, refund: refundRow, toWallet };
 }
@@ -538,7 +540,7 @@ export async function sendGameReminders(ctx: Ctx) {
     const when = new Date(r.starts_at).toLocaleString('en-IN', { timeZone: r.timezone, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
     await ctx.notifier.notify(r.customer_id, {
       title: soon ? 'Your game starts soon' : 'Your game is tomorrow', type: 'booking_reminder', email: true,
-      body: `${r.venue_name} · ${r.area_name} · ${when}. Booking ${r.reference}. Show this booking reference at the venue.`, data: { link: `/bookings/${r.id}` } });
+      body: `${r.venue_name} · ${r.area_name} · ${when}. Booking ${r.reference}. Show this booking reference at the venue.`, data: { link: `/bookings/${r.id}`, bookingId: r.id } }); // bookingId: the email shows the booking details box
   }
   return rows.length;
 }
