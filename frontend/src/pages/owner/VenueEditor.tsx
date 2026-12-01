@@ -192,7 +192,7 @@ export function AreasTab({ venue }: { venue: any }) {
   return (
     <div className="space-y-4">
 
-      <div className="flex justify-between"><p className="text-sm text-muted">Each playing area (e.g. "Turf A", "Court 1") is booked independently.</p><Button onClick={() => (approved ? setEdit('new') : setNotApproved(true))}>+ Add area</Button></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><p className="min-w-0 flex-1 basis-56 text-sm text-muted">Each playing area (e.g. "Turf A", "Court 1") is booked independently.</p><Button className="shrink-0 whitespace-nowrap" onClick={() => (approved ? setEdit('new') : setNotApproved(true))}>+ Add area</Button></div>
       <Modal open={notApproved} onClose={() => setNotApproved(false)} title="Venue not approved yet">
         <p className="text-sm">{venue.status === 'pending' ? 'PlaynX is still reviewing this venue.' : venue.status === 'draft' ? 'This venue has not been sent for approval yet. Finish its details and press Send for approval.' : 'This venue is not approved right now.'} You can add playing areas once PlaynX approves it.</p>
         <div className="mt-4 flex justify-end"><Button onClick={() => setNotApproved(false)}>OK</Button></div></Modal>

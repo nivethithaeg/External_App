@@ -168,7 +168,10 @@ export function Loading({ label = 'Loading…' }: { label?: string }) {
   return (
     <div className="py-10">
       <div className="flex items-center justify-center gap-3 text-muted"><Spinner /><span className="loading-text">{label}</span></div>
-      <div aria-hidden="true" className="mx-auto mt-6 max-w-xl space-y-3 px-4">{[92, 78, 85].map((w, i) => <div key={i} className="skeleton h-3.5" style={{ width: `${w}%`, animationDelay: `${i * 120}ms` }} />)}</div>
+      {/* rows of shimmering bars shaped like a table or list, standing in for the content */}
+      <div aria-hidden="true" className="mx-auto mt-6 max-w-3xl space-y-2.5 px-4">{[0, 1, 2, 3].map((r) => (
+        <div key={r} className="skel-row flex items-center gap-3 rounded-xl border border-line/60 p-3" style={{ animationDelay: `${r * 90}ms` }}>
+          {[22, 34, 18, 16].map((w, c) => <div key={c} className="skeleton h-3" style={{ width: `${w}%`, animationDelay: `${(r * 4 + c) * 60}ms` }} />)}</div>))}</div>
     </div>);
 }
 export function ErrorBox({ error, retry }: { error: unknown; retry?: () => void }) {
@@ -233,24 +236,83 @@ export function Stat({ label, value, hint, accent, to, count, format, suffix, va
   );
 }
 
+/* ------------------------------------------------------------------ table motion helpers (visual only) */
+
+/** A cell that shows just an amount (₹1,250) counts up to it the first time it is on screen. Anything else is left as it is. */
+const AMOUNT = /^₹[\d,]+(\.\d{1,2})?$/;
+function cellNode(node: ReactNode): ReactNode {
+  if (typeof node !== 'string' || !AMOUNT.test(node)) return node;
+  const v = Number(node.slice(1).replace(/,/g, ''));
+  return <AnimatedNumber value={v} format={(x) => (Math.abs(x - v) < 0.005 ? node : `₹${Math.round(x).toLocaleString('en-IN')}`)} />;
+}
+
+/** Ids that appeared since the last data (a live update or a refresh); the first load marks nothing. Cleared after a moment. */
+function useNewRows(ids: string[]) {
+  const before = useRef<Set<string> | null>(null);
+  const [fresh, setFresh] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    const prev = before.current; before.current = new Set(ids);
+    if (!prev) return;
+    const added = new Set(ids.filter((id) => !prev.has(id)));
+    if (added.size === 0 || added.size === ids.length) return; // a whole new page is not "new rows"
+    setFresh(added); const t = setTimeout(() => setFresh(new Set()), 2400); return () => clearTimeout(t);
+  }, [ids.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
+  return fresh;
+}
+
+/** A ripple from where a clickable row was pressed (drawn in the pressed cell). */
+function rowRipple(e: React.PointerEvent<HTMLTableRowElement>) {
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const td = (e.target as HTMLElement).closest('td'); if (!td) return;
+  const b = td.getBoundingClientRect();
+  td.style.setProperty('--rx', `${e.clientX - b.left}px`); td.style.setProperty('--ry', `${e.clientY - b.top}px`);
+  td.classList.remove('td-ripple'); void td.offsetWidth; td.classList.add('td-ripple');
+  setTimeout(() => td.classList.remove('td-ripple'), 650);
+}
+
+/**
+ * The scrolling frame around a table. When the table is wider than the screen, the edge that has more columns behind it fades,
+ * and a small "Swipe →" hint shows until the table is first scrolled sideways.
+ */
+function ScrollFrame({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [edge, setEdge] = useState({ l: false, r: false }); const [moved, setMoved] = useState(false);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const on = () => { const max = el.scrollWidth - el.clientWidth; setEdge((o) => { const n = { l: el.scrollLeft > 4, r: max - el.scrollLeft > 4 }; return n.l === o.l && n.r === o.r ? o : n; }); if (el.scrollLeft > 4) setMoved(true); };
+    on(); el.addEventListener('scroll', on, { passive: true });
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(on) : null; ro?.observe(el);
+    return () => { el.removeEventListener('scroll', on); ro?.disconnect(); };
+  }, []);
+  return (
+    <div className="relative">
+      <div ref={ref} className="card overflow-x-auto">{children}</div>
+      <span aria-hidden="true" className={cx('tbl-edge tbl-edge-l', edge.l && 'is-on')} />
+      <span aria-hidden="true" className={cx('tbl-edge tbl-edge-r', edge.r && 'is-on')} />
+      {edge.r && !moved && <span aria-hidden="true" className="tbl-hint">Swipe <i>→</i></span>}
+    </div>
+  );
+}
+
 export interface Column<T> { key: string; header: string; render?(row: T): ReactNode; className?: string; /** the value whose change should flash this cell (animated tables); defaults to row[key] */ watch?(row: T): unknown }
 
 export function Table<T extends { id?: string }>({ columns, rows, onRow, animated, pageKey }: { columns: Column<T>[]; rows: T[]; onRow?(r: T): void; animated?: boolean; pageKey?: string | number }) {
+  const fresh = useNewRows(rows.map((r, i) => String((r as any).id ?? i)));
   if (animated) return <AnimatedTable columns={columns} rows={rows} onRow={onRow} pageKey={pageKey} />;
   return (
-    <div className="card overflow-x-auto">
+    <ScrollFrame>
       <table className="w-full min-w-[640px] text-left text-sm">
         <thead className="table-head"><tr className="border-b border-line text-xs uppercase tracking-wide text-muted">
           {columns.map((c) => <th key={c.key} className={cx('border-r border-line/60 px-4 py-3 font-semibold last:border-r-0', c.className)}>{c.header}</th>)}</tr></thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={(r as any).id ?? i} onClick={onRow ? () => onRow(r) : undefined} className={cx('row-accent border-b border-line/60 last:border-0', onRow && 'cursor-pointer hover:bg-surface2/60')}>
-              {columns.map((c) => <td key={c.key} className={cx('border-r border-line/60 px-4 py-3 align-middle last:border-r-0', c.className)}>{c.render ? c.render(r) : String((r as any)[c.key] ?? '—')}</td>)}
+            <tr key={(r as any).id ?? i} onClick={onRow ? () => onRow(r) : undefined} onPointerDown={onRow ? rowRipple : undefined} className={cx('row-accent border-b border-line/60 last:border-0', onRow && 'cursor-pointer hover:bg-surface2/60', fresh.has(String((r as any).id ?? i)) && 'row-new')}>
+              {columns.map((c) => <td key={c.key} className={cx('border-r border-line/60 px-4 py-3 align-middle last:border-r-0', c.className)}>{cellNode(c.render ? c.render(r) : String((r as any)[c.key] ?? '—'))}</td>)}
             </tr>
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollFrame>
   );
 }
 
@@ -277,31 +339,34 @@ function AnimatedTable<T extends { id?: string }>({ columns, rows, onRow, pageKe
     setFlash(changed); const t = setTimeout(() => setFlash(new Set()), 1800); return () => clearTimeout(t);
   }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const fresh = useNewRows(rows.map((r, i) => idOf(r, i)));
   const toggle = (id: string) => setPicked((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
   return (
     <div>
       <AnimatePresence initial={false}>{picked.size > 0 && (
         <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.2 }} className="overflow-hidden">
           <p role="status" className="mb-2 flex items-center gap-3 text-xs text-muted"><b className="text-ink">{picked.size} selected</b><button type="button" onClick={() => setPicked(new Set())} className="font-semibold text-[rgb(var(--brand-text))] hover:underline">Clear selection</button></p></motion.div>)}</AnimatePresence>
-      <div className="card overflow-x-auto">
+      <ScrollFrame>
         <table className="w-full min-w-[640px] text-left text-sm">
           <thead className="table-head"><tr className="border-b border-line text-xs uppercase tracking-wide text-muted">
             {columns.map((c) => <th key={c.key} className={cx('border-r border-line/60 px-4 py-3 font-semibold last:border-r-0', c.className)}>{c.header}</th>)}</tr></thead>
           <AnimatePresence mode="wait" initial={false}>
             <motion.tbody key={String(pageKey ?? 'all')} exit={reduce ? undefined : { opacity: 0 }} transition={{ duration: 0.15 }}>
+              <AnimatePresence initial={false}>{/* a row that leaves (cancelled, filtered out) fades and slides away instead of vanishing */}
               {rows.map((r, i) => { const id = idOf(r, i); const on = picked.has(id);
                 return (
-                  <motion.tr key={id} initial={reduce ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: Math.min(i, 10) * 0.08, ease: 'easeOut' }}
-                    aria-selected={on || undefined} onClick={onRow ? () => onRow(r) : undefined} className={cx('bk-row border-b border-line/60 last:border-0', onRow && 'cursor-pointer', on && 'is-picked')}>
+                  <motion.tr key={id} initial={reduce ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={reduce ? undefined : { opacity: 0, x: -24, transition: { duration: 0.25 } }} transition={{ duration: 0.3, delay: Math.min(i, 10) * 0.08, ease: 'easeOut' }}
+                    aria-selected={on || undefined} onClick={onRow ? () => onRow(r) : undefined} onPointerDown={onRow ? rowRipple : undefined} className={cx('bk-row border-b border-line/60 last:border-0', onRow && 'cursor-pointer', on && 'is-picked', fresh.has(id) && 'row-new')}>
                     {columns.map((c, ci) => (
                       <td key={c.key} className={cx('border-r border-line/60 px-4 py-3 align-middle last:border-r-0', c.className, flash.has(`${id}::${c.key}`) && 'cell-flash')}>
                         {ci === 0 && <label className="fx-check bk-check" onClick={(e) => e.stopPropagation()}><input type="checkbox" className="sr-only" aria-label="Select this row" checked={on} onChange={() => toggle(id)} /><span className="fx-box grid h-[15px] w-[15px] place-items-center rounded-[4px] border-2 border-line transition-colors" aria-hidden="true"><svg width="9" height="9" viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.5 4.5L19 7" stroke="#0B1340" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /></svg></span></label>}
-                        {c.render ? c.render(r) : String((r as any)[c.key] ?? '—')}</td>))}
+                        {cellNode(c.render ? c.render(r) : String((r as any)[c.key] ?? '—'))}</td>))}
                   </motion.tr>); })}
+              </AnimatePresence>
             </motion.tbody>
           </AnimatePresence>
         </table>
-      </div>
+      </ScrollFrame>
     </div>
   );
 }

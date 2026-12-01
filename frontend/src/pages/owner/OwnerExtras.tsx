@@ -130,8 +130,9 @@ export function OwnerSyncPage() {
       <Card className="space-y-3 p-5"><h2 className="text-xl font-bold">1. Fill these in on JusGo</h2>
         <p className="text-sm text-muted">In JusGo, open <b>Booking sync</b> and enter these values.</p>
         <dl className="divide-y divide-line rounded-xl border border-line">{ROWS.map(([k, v]) => (
-          <div key={k} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"><dt className="text-muted">{k}</dt>
-            <dd className="flex items-center gap-2"><code className="rounded bg-surface2 px-2 py-0.5">{v}</code>{!v.startsWith('Every') && <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => copy(v)} aria-label={`Copy ${k}`}>Copy</Button>}</dd></div>))}</dl>
+          // phone: the label on top, the value and its Copy button on one line under it (a long value wraps; the button never leaves the card)
+          <div key={k} className="grid gap-1.5 px-3 py-2.5 text-sm sm:flex sm:items-center sm:justify-between sm:gap-3"><dt className="text-muted">{k}</dt>
+            <dd className="flex min-w-0 items-center justify-between gap-2 sm:justify-end"><code className="min-w-0 break-all rounded bg-surface2 px-2 py-0.5">{v}</code>{!v.startsWith('Every') && <Button variant="ghost" className="shrink-0 !px-2 !py-1 text-xs" onClick={() => copy(v)} aria-label={`Copy ${k}`}>Copy</Button>}</dd></div>))}</dl>
       </Card>
       <Card className="space-y-3 p-5"><h2 className="text-xl font-bold">2. API key for JusGo</h2>
         <QueryBoundary q={q}>{() => (<>

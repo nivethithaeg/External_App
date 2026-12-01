@@ -714,3 +714,26 @@ nav[aria-label='Tabs'] a[aria-current='page'] > svg { animation: tabPop .35s cub
 /* a row that scrolls sideways without showing a scrollbar (mobile header sections) */
 .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * Tables, round two (visual only; reduced motion turns the motion off):
+ * skeleton rows while loading, faded edges + a "Swipe →" hint when a table is wider than the screen, a new row slides in
+ * with a green glow, a pressed row ripples from the finger, amounts count up (Motion.tsx AnimatedNumber).
+ * ---------------------------------------------------------------------------------------------------------------- */
+@keyframes skelRow { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.skel-row { animation: skelRow .4s ease-out both; }
+.tbl-edge { position: absolute; top: 1px; bottom: 1px; width: 32px; pointer-events: none; opacity: 0; transition: opacity .25s ease; z-index: 2; }
+.tbl-edge-l { left: 1px; border-radius: 1rem 0 0 1rem; background: linear-gradient(90deg, rgb(var(--surface)), rgb(var(--surface) / 0)); }
+.tbl-edge-r { right: 1px; border-radius: 0 1rem 1rem 0; background: linear-gradient(270deg, rgb(var(--surface)), rgb(var(--surface) / 0)); }
+.tbl-edge.is-on { opacity: 1; }
+@keyframes tblHintIn { from { opacity: 0; transform: translateX(8px); } to { opacity: 1; transform: none; } }
+@keyframes tblHintNudge { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(4px); } }
+.tbl-hint { position: absolute; right: 10px; top: 8px; z-index: 3; pointer-events: none; display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 9999px;
+  font-size: 11px; font-weight: 700; color: #fff; background: rgb(var(--brand) / .9); box-shadow: 0 6px 14px -6px rgb(var(--brand) / .8); animation: tblHintIn .4s ease-out .6s both; }
+.tbl-hint i { font-style: normal; display: inline-block; animation: tblHintNudge 1s ease-in-out infinite; }
+@media (min-width: 1024px) { .tbl-hint { display: none; } }
+@keyframes rowNew { 0% { opacity: 0; transform: translateY(-8px); background-color: rgb(var(--ok) / .22); } 25% { opacity: 1; transform: none; } 100% { background-color: transparent; } }
+tbody tr.row-new { animation: rowNew 2.2s cubic-bezier(.22, 1, .36, 1) both; box-shadow: inset 3px 0 0 rgb(var(--ok)); }
+@keyframes tdRipple { from { transform: translate(-50%, -50%) scale(0); opacity: .28; } to { transform: translate(-50%, -50%) scale(1); opacity: 0; } }
+td.td-ripple { position: relative; overflow: hidden; }
+td.td-ripple::after { content: ''; position: absolute; left: var(--rx); top: var(--ry); width: 260px; height: 260px; border-radius: 50%; background: rgb(var(--brand)); pointer-events: none; animation: tdRipple .6s ease-out forwards; }
