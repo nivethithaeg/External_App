@@ -305,7 +305,7 @@ export function CustomerLayout() {
   return (
     <div className="customer-theme min-h-screen overflow-x-clip pb-[calc(3.6rem+env(safe-area-inset-bottom))] md:pb-0">
       <header className={cx('sticky top-0 z-40 border-b bg-white/95 backdrop-blur transition-shadow duration-300 dark:bg-surface/95', scrolled ? 'border-transparent shadow-[0_6px_24px_-12px_rgb(16_27_92/.35)]' : 'border-line')}>
-        <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-3 px-4">
+        <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-3 px-3 sm:px-4">
           <Link to="/" aria-label="PlaynX home" className={cx('header-logo', scrolled && 'is-small')}><Logo /></Link>
           <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
             <NavLink to={user ? '/home' : '/'} end className={(a) => navCls({ isActive: a.isActive && !LANDING_SECTIONS.some(([id]) => onSection(loc, id)) })}>Home</NavLink>
@@ -328,12 +328,12 @@ export function CustomerLayout() {
         </nav>
       </header>
       <VerifyBanner />
-      <main className="mx-auto max-w-7xl px-4 py-8"><BackButton home={user?.role === 'customer' ? '/home' : '/'} alsoHome={user?.role === 'customer' ? ['/'] : []} /><PageTransition routeKey={loc.pathname}><Outlet /></PageTransition></main>
+      <main className="mx-auto max-w-7xl px-3 py-6 sm:px-4 sm:py-8"><BackButton home={user?.role === 'customer' ? '/home' : '/'} alsoHome={user?.role === 'customer' ? ['/'] : []} /><PageTransition routeKey={loc.pathname}><Outlet /></PageTransition></main>
       <CustomerFooter loggedIn={!!user} hasOffers={hasOffers} />
       {open && (
-        <div className="fixed inset-0 z-[55] md:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+        <div className="fixed inset-0 z-[55] grid place-items-center p-3 md:hidden" role="dialog" aria-modal="true" aria-label="Menu">
           <button type="button" className="absolute inset-0 bg-black/60" aria-label="Close menu" onClick={() => setOpen(false)} />
-          <nav className="absolute inset-x-0 bottom-[calc(3.6rem+env(safe-area-inset-bottom))] max-h-[75vh] animate-slide overflow-y-auto rounded-t-2xl border border-line bg-surface p-4 text-ink shadow-2xl" aria-label="Mobile">
+          <nav className="m-modal relative max-h-[80vh] w-full max-w-md overflow-y-auto rounded-2xl border border-line bg-surface p-4 text-ink shadow-2xl" aria-label="Mobile">
             <NavLink to={user ? '/home' : '/'} end className={sheetCls}>Home</NavLink>
             <div className="grid grid-cols-2 gap-1">{LANDING_SECTIONS.map(([id, label]) => <Link key={id} to={`/#${id}`} onClick={() => setOpen(false)} className={sheetCls({ isActive: onSection(loc, id) })}>{label}</Link>)}</div>
             {menus.map((m) => <div key={m.label}><p className="px-3 pt-3 text-xs font-bold uppercase tracking-wider text-muted">{m.label}</p><div className="grid grid-cols-2 gap-1">{m.items.map((it) => <NavLink key={it.to} to={it.to} className={sheetCls}>{it.label}</NavLink>)}</div></div>)}
@@ -539,7 +539,7 @@ export function PortalLayout({ items, groups, subtitle, notificationsPath, helpP
               {side}<button className="btn-ghost w-full" onClick={doLogout}>Log out</button></div>
           </div>)}
         <VerifyBanner />
-        <main className="mx-auto max-w-6xl p-4 sm:p-6">
+        <main className="mx-auto max-w-6xl px-3 py-4 sm:p-6">
           <nav key={loc.pathname} aria-label="Breadcrumb" className="crumbs crumb-in mb-4 flex flex-wrap items-center gap-1.5 text-xs text-muted">
             <Link className="hover:text-ink" to={flat[0]?.to ?? '/'}>{rootLabel ?? subtitle}</Link>
             {current && current.to !== flat[0]?.to && <>{current.group && <><span aria-hidden="true">›</span><span>{current.group}</span></>}<span aria-hidden="true">›</span><span aria-current="page" className="font-semibold text-ink">{current.label}</span></>}

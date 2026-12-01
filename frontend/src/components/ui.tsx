@@ -155,8 +155,8 @@ export function Modal({ open, onClose, title, children, wide, locked }: { open: 
   if (inline) return <section aria-label={title} className="card m-settle p-5"><h2 className="mb-4 text-2xl font-bold">{title}</h2><InlineModalCtx.Provider value={false}>{children}</InlineModalCtx.Provider></section>;
   // drawn at the top level of the page, so no page layer (a sticky column, an animated card, the footer) can ever paint over it
   return createPortal(
-    <div className={cx('modal-backdrop fixed inset-0 z-[80] flex items-end justify-center bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-4', themeClass())} onMouseDown={(e) => !locked && e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={title} className={cx('card m-modal max-h-[92vh] w-full overflow-y-auto rounded-b-none p-5 sm:rounded-b-2xl', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
+    <div className={cx('modal-backdrop fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm sm:p-4', themeClass())} onMouseDown={(e) => !locked && e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label={title} className={cx('card m-modal max-h-[88vh] w-full overflow-y-auto p-5', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
         <div className="mb-4 flex items-center justify-between"><h2 className="text-2xl font-bold">{title}</h2>
           {!locked && <button onClick={onClose} aria-label="Close" className="modal-x rounded-lg p-1 text-muted hover:bg-surface2">✕</button>}</div>
         {children}
