@@ -1,4 +1,5 @@
 import { ButtonRipple } from './components/ButtonRipple';
+import { SiteMotion } from './components/SiteMotion';
 import { OwnerPayoutsPage } from './pages/owner/OwnerPayouts';
 import { AreaDetailsPage } from './pages/owner/AreaDetails';
 import { Suspense, lazy, useEffect, type ComponentType } from 'react';
@@ -56,6 +57,7 @@ export default function App() {
   return (
     <>
     <ButtonRipple />
+    <SiteMotion />
     <PaymentCelebrationHost />
     <ErrorBoundary key={loc.pathname}>
     <Suspense fallback={<Loading />}>

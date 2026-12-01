@@ -1,7 +1,4 @@
 import nodemailer from 'nodemailer';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { Config } from '../config.js';
 
 import { renderEmail, type EmailBrand } from './emailTemplate.js';
@@ -12,15 +9,8 @@ export const brandOf = (cfg: Config): EmailBrand => ({ supportEmail: cfg.SUPPORT
 
 export const appUrlOf = (cfg: Pick<Config, 'APP_URL' | 'CORS_ORIGINS'>) => (cfg.APP_URL || cfg.CORS_ORIGINS.split(',')[0] || 'http://localhost:5173').trim().replace(/\/+$/, '');
 
-// The logos used by the email design travel inside each email (inline attachments), so they show in every inbox.
-const here = path.dirname(fileURLToPath(import.meta.url));
-const ASSETS = [path.resolve(here, '..', '..', 'assets', 'email'), path.resolve(here, '..', '..', '..', 'assets', 'email')].find((d) => fs.existsSync(d));
-/** every picture the email uses (cid:name), attached from assets/email/name.png or .jpg */
-export const inlineImages = (html: string) => {
-  if (!ASSETS) return [];
-  const names = [...new Set([...html.matchAll(/cid:([a-z0-9-]+)/g)].map((m) => m[1]))];
-  return names.flatMap((cid) => { const file = ['png', 'jpg'].map((x) => `${cid}.${x}`).find((f) => fs.existsSync(path.join(ASSETS, f))); return file ? [{ cid, filename: file, path: path.join(ASSETS, file), contentDisposition: 'inline' as const }] : []; });
-};
+// The pictures of the email design (logos, banner, icons) are loaded from the website (see emailTemplate.ts), not attached, so mail apps
+// do not list them under the email as separate files.
 
 export function createMailer(cfg: Config): Mailer {
   const appUrl = appUrlOf(cfg); const brand = brandOf(cfg);
@@ -40,7 +30,7 @@ export function createMailer(cfg: Config): Mailer {
   return {
     appUrl, brand,
     async send(to, subject, html) {
-      try { await t.sendMail({ from: cfg.SMTP_FROM, to, subject, html, attachments: inlineImages(html) }); }
+      try { await t.sendMail({ from: cfg.SMTP_FROM, to, subject, html }); } // no attachments: the pictures load from the website
       catch (e) { console.error('[mailer] failed to send', subject, e); }
     },
   };

@@ -234,7 +234,7 @@ export function VenueForm({ venue }: { venue?: any }) {
       </fieldset>
       {steps && (
         <Card className="space-y-2 p-5" aria-live="polite"><h2 className="text-2xl font-bold">{failed ? 'Stopped. Nothing is lost' : busy ? (editing ? 'Saving…' : 'Creating your venue…') : 'Done'}</h2>
-          <ul className="space-y-1 text-sm">{steps.map((s) => <li key={s.key} className="flex flex-wrap items-center gap-2"><span aria-hidden="true" className={s.state === 'done' ? 'text-ok' : s.state === 'failed' ? 'text-danger' : s.state === 'doing' ? 'text-warn' : 'text-muted'}>{s.state === 'done' ? '✓' : s.state === 'failed' ? '✗' : s.state === 'doing' ? '…' : '○'}</span>{s.label}{s.error && <span role="alert" className="text-danger">: {s.error}</span>}</li>)}</ul>
+          <ul className="space-y-1 text-sm">{steps.map((s) => <li key={s.key} className="flex flex-wrap items-center gap-2"><span key={s.state} aria-hidden="true" className={s.state === 'done' ? 'up-done text-ok' : s.state === 'failed' ? 'text-danger' : s.state === 'doing' ? 'up-doing text-warn' : 'text-muted'}>{s.state === 'done' ? '✓' : s.state === 'failed' ? '✗' : s.state === 'doing' ? '…' : '○'}</span>{s.label}{s.error && <span role="alert" className="text-danger">: {s.error}</span>}</li>)}</ul>
           {failed && <p className="text-sm text-muted">What was already saved is kept. Fix the problem above if you can, then press the button again to continue from here.</p>}</Card>)}
 
       {problems > 0 && <p role="alert" className="rounded-xl border border-danger/40 bg-danger/10 p-3 text-sm text-danger">{problems} thing{problems === 1 ? '' : 's'} need{problems === 1 ? 's' : ''} attention. They're marked in red above.</p>}

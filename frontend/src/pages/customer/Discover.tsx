@@ -223,7 +223,7 @@ export function VenuesPage() {
             <motion.div key={sig} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.18 }}>
               {view === 'map' && <div className="mb-5 animate-popIn"><VenuesMap points={q.data!.venues.filter((v) => v.lat != null && v.lng != null).map((v) => ({ id: v.id, name: v.name, lat: +v.lat!, lng: +v.lng! }))} /></div>}
           {view === 'list' ? (
-            <ul key={JSON.stringify(params)} className={`space-y-3 ${q.isFetching ? 'opacity-70' : ''}`} aria-label="Turfs">{q.data!.venues.map((v, i) => (
+            <ul key={JSON.stringify(params)} className={`view-swap space-y-3 ${q.isFetching ? 'opacity-70' : ''}`} aria-label="Turfs">{q.data!.venues.map((v, i) => (
               <li key={v.id} style={{ animationDelay: `${Math.min(i, 8) * 60}ms` }} className="card group flex animate-slideX flex-wrap items-center gap-4 p-3 transition duration-200 hover:-translate-y-0.5 hover:border-brand/50">
                 <Link to={`/venues/${v.id}`} className="h-24 w-36 shrink-0 overflow-hidden rounded-xl"><VenueCover src={v.cover_image} name={v.name} className="transition duration-500 group-hover:scale-110" /></Link>
                 <div className="min-w-0 flex-1"><Link to={`/venues/${v.id}`} className="text-2xl font-bold hover:underline">{v.name}</Link><p className="text-sm text-muted">{v.address}, {v.city}{v.distance_km != null ? ` · ${v.distance_km} km away` : ''}</p>

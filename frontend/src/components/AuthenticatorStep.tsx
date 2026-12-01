@@ -41,7 +41,7 @@ export function AuthenticatorStep({ challenge, onDone, onCancel }: { challenge: 
           <li className="flex gap-3"><Num n={1} /><span>Install <b>Google Authenticator</b> (or Microsoft Authenticator) on your phone.</span></li>
           <li className="flex gap-3"><Num n={2} /><div className="min-w-0 flex-1"><span>In the app tap <b>+</b>, then <b>Scan a QR code</b>, and scan this:</span>
             <div className="mt-3 flex flex-wrap items-center gap-4">
-              {qr ? <img src={qr} alt="QR code to add PlaynX to your authenticator app" width={176} height={176} className="rounded-xl border border-line bg-white p-2" /> : <div className="grid h-44 w-44 place-items-center rounded-xl border border-line text-xs text-muted">Loading QR…</div>}
+              {qr ? <img src={qr} alt="QR code to add PlaynX to your authenticator app" width={176} height={176} className="qr-in rounded-xl border border-line bg-white p-2" /> : <div className="grid h-44 w-44 place-items-center rounded-xl border border-line text-xs text-muted">Loading QR…</div>}
               <div className="min-w-0 text-xs text-muted">Can't scan? Choose <b>Enter a setup key</b> and type:
                 <code className="mt-1 block break-all rounded-lg bg-surface2 px-2 py-1.5 font-mono text-sm tracking-wider text-ink">{challenge.secret?.replace(/(.{4})/g, '$1 ').trim()}</code>
                 <button type="button" onClick={copy} className="mt-1 font-semibold text-[rgb(var(--brand-text))] underline">{copied ? 'Copied' : 'Copy key'}</button>

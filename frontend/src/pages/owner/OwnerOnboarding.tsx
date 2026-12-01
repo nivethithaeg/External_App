@@ -248,9 +248,9 @@ function Progress({ step, furthest, issues, onGo }: { step: number; furthest: nu
         return (
           <li key={s} className="flex flex-1 items-center gap-1" aria-current={cur ? 'step' : undefined}>
             <button type="button" aria-disabled={!can || undefined} onClick={() => onGo(i)} className={cx('flex min-w-0 flex-1 flex-col items-center gap-1', !can && 'opacity-60')}>
-              <span className={cx('relative grid h-8 w-8 place-items-center rounded-full border-2 text-sm font-bold transition', cur ? 'border-brand bg-brand text-brand-ink' : done ? 'border-brand bg-brand/20 text-ink' : 'border-line text-muted')}>{done ? '✓' : i + 1}{issues.has(i) && !cur && <span aria-label="has missing items" className="absolute -right-1 -top-1 grid h-4 w-4 place-items-center rounded-full bg-danger text-[10px] font-bold text-white">!</span>}</span>
+              <span className={cx('relative grid h-8 w-8 place-items-center rounded-full border-2 text-sm font-bold transition', cur && 'step-cur', cur ? 'border-brand bg-brand text-brand-ink' : done ? 'border-brand bg-brand/20 text-ink' : 'border-line text-muted')}>{done ? '✓' : i + 1}{issues.has(i) && !cur && <span aria-label="has missing items" className="absolute -right-1 -top-1 grid h-4 w-4 place-items-center rounded-full bg-danger text-[10px] font-bold text-white">!</span>}</span>
               <span className={cx('truncate text-[11px] font-semibold', cur ? 'text-ink' : 'text-muted')}>{s}</span></button>
-            {i < STEPS.length - 1 && <span className={cx('mb-4 h-0.5 w-full min-w-3 flex-1', done ? 'bg-brand' : 'bg-line')} aria-hidden="true" />}
+            {i < STEPS.length - 1 && <span className="step-line mb-4 h-0.5 w-full min-w-3 flex-1 bg-line" aria-hidden="true"><i className={cx('step-fill', done && 'is-done')} /></span>}
           </li>);
       })}
     </ol>
@@ -817,14 +817,14 @@ export function ApplicationPage() {
       {d.correction && <div role="status" className="mb-4 rounded-xl border border-warn/50 bg-warn/10 p-3 text-sm"><b>{d.correction.kind === 'info_requested' ? 'More information needed' : 'Resubmission required'}:</b> {d.correction.note} {d.correction.items.map((i: any) => `${i.key}${i.reason ? ` (${i.reason})` : ''}`).join('; ')}</div>}
       <Progress step={cur} furthest={furthest} issues={issues} onGo={jump} />
       {blocked && <p role="alert" className="mb-4 rounded-xl border border-warn/50 bg-warn/10 px-3 py-2 text-sm">{blocked}</p>}
-      <Card className="p-5 sm:p-6">
+      <Card className="p-5 sm:p-6"><div key={cur} className="step-slide">
         {cur === 0 && <VerifyStep d={d} refresh={refresh} next={() => go(1)} focus={focus} />}
         {cur === 1 && <PersonalStep d={d} refresh={refresh} back={() => go(0)} next={() => go(2)} focus={focus} />}
         {cur === 2 && <BusinessStep d={d} refresh={refresh} back={() => go(1)} next={() => go(3)} focus={focus} toPersonal={() => go(1)} />}
         {cur === 3 && <IdentityStep d={d} refresh={refresh} back={() => go(2)} next={() => go(4)} focus={focus} />}
         {cur === 4 && <SelfVerificationStep d={d} refresh={refresh} back={() => go(3)} next={() => go(5)} focus={focus} />}
         {cur === 5 && <ReviewStep d={d} refresh={refresh} back={() => go(4)} go={go} onSubmitted={(r) => { setDone(r); refresh(); }} />}
-      </Card>
+      </div></Card>
       {editing && <button className="mt-4 text-sm text-muted underline" onClick={() => setEditing(false)}>← Back to application status</button>}
     </>);
 }

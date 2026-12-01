@@ -217,9 +217,9 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
           : <p className="rounded-xl bg-surface2 p-4 text-center text-sm text-muted">{windowOn && allSlots.length > 0 ? `No free slot from ${timeFrom ? to12(timeFrom) : 'opening'} to ${timeTo ? to12(timeTo) : 'closing'} on ${fmtDate(`${date}T12:00:00Z`)}, and the rest of the day is booked too. Try another date.` : allSlots.length === 0 ? `Closed on ${fmtDate(`${date}T12:00:00Z`)}. Try another date.` : allSlots.some((s) => s.reason === 'unpriced') ? `${sportName ? sportName + ' is' : 'This sport is'} not open for booking on ${fmtDate(`${date}T12:00:00Z`)} yet, because the venue has not set a price for it. Try another sport or date.` : `No more slots left on ${fmtDate(`${date}T12:00:00Z`)}. Try another date.`}</p>
         ) : (
           <div className={wide ? 'grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6' : 'grid grid-cols-2 gap-2 sm:grid-cols-3'} role="listbox" aria-label="Time slots">
-            {slots.map((s) => (
-              <button key={s.startsAt} role="option" aria-selected={picked.some((x) => x.startsAt === s.startsAt)} disabled={!s.available} onClick={() => { pick(s); setError(''); }}
-                className={cx('rounded-xl border px-2 py-2 text-left text-sm transition duration-150 enabled:hover:-translate-y-0.5 enabled:active:scale-95', picked.some((x) => x.startsAt === s.startsAt) ? 'scale-[1.03] border-brand bg-brand text-brand-ink shadow-[0_6px_16px_-8px_rgb(var(--brand)/.8)]' : s.available ? 'border-line hover:border-brand' : 'cursor-not-allowed border-line/50 bg-surface2/40 text-muted line-through opacity-60')}>
+            {slots.map((s, si) => (
+              <button key={s.startsAt} style={{ animationDelay: `${Math.min(si, 24) * 22}ms` }} role="option" aria-selected={picked.some((x) => x.startsAt === s.startsAt)} disabled={!s.available} onClick={() => { pick(s); setError(''); }}
+                className={cx('slot-in rounded-xl border px-2 py-2 text-left text-sm transition duration-150 enabled:hover:-translate-y-0.5 enabled:active:scale-95', picked.some((x) => x.startsAt === s.startsAt) ? 'slot-picked scale-[1.03] border-brand bg-brand text-brand-ink shadow-[0_6px_16px_-8px_rgb(var(--brand)/.8)]' : s.available ? 'border-line hover:border-brand' : 'cursor-not-allowed border-line/50 bg-surface2/40 text-muted line-through opacity-60')}>
                 <div className="font-semibold">{fmtTime(s.startsAt, timezone)}</div>
                 <div className="text-xs">{s.available ? (discountPercent > 0 && s.price != null ? <><s className="opacity-60">{money(s.price)}</s> {money(Math.round(s.price * (100 - discountPercent)) / 100)}</> : money(s.price)) : <span className="no-underline">{REASON[s.reason ?? ''] ?? 'Taken'}</span>}</div>
               </button>))}
@@ -229,7 +229,7 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
       </div>
 
       {selected && (
-        <div className="animate-rise space-y-3 rounded-xl border border-line bg-surface2/50 p-4">
+        <div className="summary-in space-y-3 rounded-xl border border-line bg-surface2/50 p-4">
           <div className="flex justify-between text-sm"><span className="text-muted">{fmtDate(selected.startsAt, timezone)}</span><span className="font-semibold">{fmtTime(selected.startsAt, timezone)} – {fmtTime(selected.endsAt, timezone)}</span></div>
           <div className="flex gap-2"><input className="field !py-2 uppercase" placeholder="Coupon code" aria-label="Coupon code" value={coupon} onChange={(e) => { setCoupon(e.target.value); setCouponInfo(null); setCouponErr(''); }} />
             <Button variant="ghost" onClick={applyCoupon} loading={busy === 'coupon'} disabled={coupon.trim().length < 2}>Apply</Button></div>
@@ -238,11 +238,11 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
             <div className="flex justify-between"><dt className="text-muted">Subtotal</dt><dd>{money(subtotal)}</dd></div>
             {venueDiscount > 0 && <div className="flex justify-between text-ok"><dt>Venue discount ({discountPercent}% off)</dt><dd>−{money(venueDiscount)}</dd></div>}
             {couponInfo && <div className="flex justify-between text-ok"><dt>Discount ({couponInfo.code})</dt><dd>−{money(couponInfo.discount)}</dd></div>}
-            <div className="flex justify-between border-t border-line pt-2 text-lg font-bold"><dt>Total</dt><dd className="font-display text-2xl text-[rgb(var(--brand-text))]">{money(total)}</dd></div>
+            <div className="flex justify-between border-t border-line pt-2 text-lg font-bold"><dt>Total</dt><dd key={total} className="price-tick font-display text-2xl text-[rgb(var(--brand-text))]">{money(total)}</dd></div>
           </dl>
         </div>
       )}
-      {lock && <p className="rounded-xl bg-warn/10 px-3 py-2 text-center text-sm text-warn" role="timer">Slot held for you: {mm}:{ss}</p>}
+      {lock && <p className={cx('rounded-xl bg-warn/10 px-3 py-2 text-center text-sm text-warn', secondsLeft <= 60 && 'hold-urgent')} role="timer">Slot held for you: {mm}:{ss}</p>}
       {error && <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
       <Button className="w-full !py-3 text-base" disabled={!selected || area?.instant_booking === false} loading={busy === 'lock' || busy === 'pay'} onClick={() => (user ? setSummary(true) : book())}>
         {!user ? 'Log in to book' : busy === 'pay' ? 'Complete payment…' : total === 0 && selected ? 'Review free booking' : `Review & pay ${selected ? money(advanceNow ?? total) : ''}`}

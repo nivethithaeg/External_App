@@ -36,7 +36,7 @@ export function FavouriteButton({ venueId, active }: { venueId: string; active: 
   return (
     <button type="button" aria-pressed={active} aria-label={active ? 'Remove from favourites' : 'Add to favourites'} disabled={m.isPending}
       onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (!user) return nav('/login'); if (user.role !== 'customer') return toast('Only customers can save favourites', 'info'); m.mutate(); }}
-      className="relative grid h-9 w-9 place-items-center rounded-full bg-black/55 text-lg backdrop-blur transition hover:scale-110 active:scale-90"><span key={String(active)} className={active ? 'animate-pop' : ''}>{active ? '❤️' : '🤍'}</span><Burst fire={burst} glyphs={['♥']} colors={['#FF4D6D', '#7200FF', '#FFB3C1']} count={9} /></button>
+      className="fav-btn relative grid h-9 w-9 place-items-center rounded-full bg-black/55 text-lg backdrop-blur transition hover:scale-110 active:scale-90"><span key={String(active)} className={active ? 'animate-pop' : ''}>{active ? '❤️' : '🤍'}</span><Burst fire={burst} glyphs={['♥']} colors={['#FF4D6D', '#7200FF', '#FFB3C1']} count={9} /></button>
   );
 }
 

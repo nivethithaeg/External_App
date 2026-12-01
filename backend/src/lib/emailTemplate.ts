@@ -3,7 +3,8 @@
  * logo, a banner photo with a heading for what the email is about, a greeting, the message, a booking details box,
  * one button, four brand points, a navy footer and a help line.
  * Email clients ignore most modern CSS, so this is table-based with inline styles and solid colour fallbacks.
- * Every picture (logos, banner, icons) is attached to the email itself (cid:...), so it shows in every inbox.
+ * Every picture (logos, banner, icons) is loaded from the website (APP_URL/email/..., the files in frontend/public/email), not attached:
+ * attached pictures show inside the design but many mail apps also list them under the email as separate files.
  */
 
 export type EmailRole = 'customer' | 'owner' | 'admin' | 'staff' | undefined;
@@ -78,6 +79,7 @@ function reason(type: string | undefined, role: EmailRole) {
 
 export function renderEmail(e: EmailInput): string {
   const app = e.appUrl.replace(/\/+$/, '');
+  const img = (file: string) => `${app}/email/${file}`; // a picture of the design, served by the website
   const [h1, h2, sub] = bannerFor(e.type, e.title);
   const settings = e.role === 'owner' ? '/owner/notifications' : e.role === 'admin' ? '/admin/notifications' : '/settings';
   const canUnsubscribe = e.type !== 'otp' && e.type !== 'security';
@@ -88,7 +90,7 @@ export function renderEmail(e: EmailInput): string {
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F3EEFE;border:1px solid ${LINE};border-radius:18px">
       <tr><td style="padding:20px 22px 8px">
         <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-          <td valign="middle" style="padding-right:12px"><img src="cid:icon-calendar" width="30" height="30" alt="" style="display:block;border:0"></td>
+          <td valign="middle" style="padding-right:12px"><img src="${img('icon-calendar.png')}" width="30" height="30" alt="" style="display:block;border:0"></td>
           <td valign="middle" style="font:700 20px ${FONT};color:${INK}">${esc(e.detailsTitle ?? 'Booking Details')}</td>
         </tr></table>
       </td></tr>
@@ -110,7 +112,7 @@ export function renderEmail(e: EmailInput): string {
 
   const points = POINTS.map(([icon, a, b], i) => `
       <td align="center" valign="top" width="25%" style="padding:6px 4px;${i ? `border-left:1px solid ${LINE};` : ''}">
-        <img src="cid:${icon}" width="64" height="64" alt="" style="display:block;margin:0 auto;border:0">
+        <img src="${img(`${icon}.png`)}" width="64" height="64" alt="" style="display:block;margin:0 auto;border:0">
         <div style="font:400 15px/1.4 ${FONT};color:${INK};padding-top:10px">${a}<br>${b}</div></td>`).join('');
 
   const follow = `<td valign="middle" align="right" style="padding:22px 24px;border-left:1px solid rgba(255,255,255,.25);font:600 15px ${FONT};color:#ffffff">Play <span style="color:#A100FF">•</span> Experience <span style="color:#A100FF">•</span> Repeat</td>`;
@@ -122,7 +124,7 @@ export function renderEmail(e: EmailInput): string {
   <tr><td style="height:14px;font-size:0;line-height:0">&nbsp;</td></tr>
 
   <tr><td align="center" style="padding:6px 24px 18px">
-    <a href="${app}/" style="text-decoration:none"><img src="cid:playnx-logo" width="300" alt="PlaynX" style="display:block;width:300px;max-width:75%;height:auto;border:0;font:800 34px ${FONT};color:${NAVY}"></a>
+    <a href="${app}/" style="text-decoration:none"><img src="${img('playnx-logo.png')}" width="300" alt="PlaynX" style="display:block;width:300px;max-width:75%;height:auto;border:0;font:800 34px ${FONT};color:${NAVY}"></a>
   </td></tr>
 
   <tr><td style="padding:0 16px">
@@ -134,7 +136,7 @@ export function renderEmail(e: EmailInput): string {
           <div style="width:150px;height:4px;background:#7B3BFF;border-radius:4px;margin:14px 0 16px"></div>
           <div style="font:400 17px ${FONT};color:#ffffff">${esc(sub)}</div>
         </td>
-        <td valign="top" width="290" style="width:290px;padding:0;border-radius:0 20px 20px 0;overflow:hidden;background:#070F4B"><img src="cid:playnx-banner" width="290" height="200" alt="" style="display:block;width:290px;height:200px;border:0;border-radius:0 20px 20px 0"></td>
+        <td valign="top" width="290" style="width:290px;padding:0;border-radius:0 20px 20px 0;overflow:hidden;background:#070F4B"><img src="${img('playnx-banner.jpg')}" width="290" height="200" alt="" style="display:block;width:290px;height:200px;border:0;border-radius:0 20px 20px 0"></td>
       </tr>
     </table>
   </td></tr>
@@ -154,7 +156,7 @@ export function renderEmail(e: EmailInput): string {
   <tr><td style="padding:12px 16px 0">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${NAVY};background-image:linear-gradient(110deg,${NAVY} 55%,#3A12A8 85%,#6A1BD8 100%);border-radius:18px">
       <tr>
-        <td valign="middle" style="padding:20px 18px 20px 26px"><img src="cid:playnx-logo-light" width="190" alt="PlaynX" style="display:block;width:190px;height:auto;border:0;font:800 26px ${FONT};color:#ffffff"></td>
+        <td valign="middle" style="padding:20px 18px 20px 26px"><img src="${img('playnx-logo-light.png')}" width="190" alt="PlaynX" style="display:block;width:190px;height:auto;border:0;font:800 26px ${FONT};color:#ffffff"></td>
         ${follow}
       </tr>
     </table>
