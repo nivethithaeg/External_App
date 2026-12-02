@@ -3,7 +3,7 @@ import { createJusgoClient } from './lib/jusgo.js';
 import { pollJusgoChanges, reconcileJusgoAvailability } from './lib/jusgoBookings.js';
 import http from 'node:http';
 import { loadConfig } from './config.js';
-import { createPgDb } from './db.js';
+import { createPgDb, isDbUnavailable } from './db.js';
 import { migrate } from './migrate.js';
 import { createApp } from './app.js';
 import { createMailer } from './lib/mailer.js';
@@ -53,7 +53,17 @@ if (jusgoRecon) setTimeout(jusgoCheck, 10_000);
 // listen first (hosts like Hostinger expect it within seconds), then bring the database up to date; a failed migration still stops the app
 server.listen(cfg.PORT, () => console.log(`PlaynX API listening on :${cfg.PORT} (${cfg.NODE_ENV})`));
 if (process.env.AUTO_MIGRATE !== 'false') {
-  try { console.log('Migrations applied:', await migrate(db)); } catch (e) { console.error('[migrate] failed:', e); process.exit(1); }
+  // a database that can't be reached yet (paused, out of connections, network) must not stop the app: exiting makes the host
+  // show its own 503 page for the whole site. Keep serving and try again every 30 s; a migration that really fails still stops it.
+  const runMigrations = async (): Promise<void> => {
+    try { console.log('Migrations applied:', await migrate(db)); }
+    catch (e: any) {
+      if (!isDbUnavailable(e)) { console.error('[migrate] failed:', e); process.exit(1); }
+      console.error('[migrate] database not reachable, retrying in 30 s:', e?.code ?? '', e?.message);
+      setTimeout(() => { runMigrations(); }, 30_000);
+    }
+  };
+  await runMigrations();
 }
 
 const shutdown = () => { clearInterval(timer); if (jusgoTimer) clearInterval(jusgoTimer); if (jusgoRecon) clearInterval(jusgoRecon); server.close(() => db.close().then(() => process.exit(0))); setTimeout(() => process.exit(1), 10_000).unref(); };

@@ -16,6 +16,13 @@ export interface Db extends Queryable {
 pg.types.setTypeParser(1700, (v) => parseFloat(v));
 pg.types.setTypeParser(20, (v) => parseInt(v, 10));
 
+/** The database could not be reached or did not answer in time (see the timeouts below), as opposed to a bad query. */
+export function isDbUnavailable(err: any) {
+  const msg = String(err?.message ?? '');
+  return ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', '57P01', '57P03', '53300'].includes(err?.code)
+    || /timeout exceeded when trying to connect|connection timeout|Query read timeout|Connection terminated|MaxClients|too many clients/i.test(msg);
+}
+
 export function createPgDb(connectionString: string, ssl: boolean): Db {
   const pool = new pg.Pool({
     connectionString,

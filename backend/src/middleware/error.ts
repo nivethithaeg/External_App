@@ -2,16 +2,10 @@ import type { Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod';
 import { HttpError } from '../errors.js';
 import { reportError } from '../lib/monitor.js';
+import { isDbUnavailable } from '../db.js';
 
 export function notFoundHandler(_req: Request, res: Response) {
   res.status(404).json({ error: { code: 'not_found', message: 'Route not found' } });
-}
-
-/** The database could not be reached or did not answer in time (see the timeouts in db.ts). */
-function isDbUnavailable(err: any) {
-  const msg = String(err?.message ?? '');
-  return ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', '57P01', '57P03', '53300'].includes(err?.code)
-    || /timeout exceeded when trying to connect|Query read timeout|Connection terminated|MaxClients|too many clients/i.test(msg);
 }
 
 export function errorHandler(err: any, req: Request, res: Response, _next: NextFunction) {
