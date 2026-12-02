@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiError, api, del, get, post, put } from '../../lib/api';
 import { useToast } from '../../lib/toast';
 import { Badge, Button, Card, ConfirmButton, Empty, ErrorBox, Input, Loading, Modal, PageHeader, QueryBoundary, Select, Tabs, Textarea, TimeInput } from '../../components/ui';
+import { JusgoBadge, JusgoGuard, useJusgoManaged } from '../../components/JusgoNotices';
 import { VenueCover } from '../../components/VenueCard';
 import { FileLink } from '../../components/FileLink';
 import { LocationPicker } from '../../lib/maps';
@@ -19,7 +20,7 @@ import { DAYS, DURATIONS, durationLabel, fmtDateTime, fmtRange, money } from '..
 
 export function OwnerVenuesPage() {
   const q = useQuery({ queryKey: ['owner-venues'], queryFn: () => get<{ venues: any[] }>('/owner/venues') });
-  const qc = useQueryClient(); const { toast } = useToast();
+  const qc = useQueryClient(); const { toast } = useToast(); const jusgo = useJusgoManaged();
   const [search, setSearch] = useState(''); const [status, setStatus] = useState(''); const [sport, setSport] = useState('');
   const sportOptions = useMemo(() => [...new Map((q.data?.venues ?? []).flatMap((v) => v.sports ?? []).map((x: any) => [x.id, x.name])).entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1]))), [q.data]);
   const matches = (v: any) => (!status || (status === 'active' ? ['ready', 'approved'].includes(v.status) : !['ready', 'approved'].includes(v.status)))
@@ -47,19 +48,19 @@ export function OwnerVenuesPage() {
           return (
             <article key={v.id} aria-label={v.name} className="card animate-rise flex flex-col overflow-hidden transition hover:border-brand/50" data-greyed={live ? undefined : 'true'}>
               <Link to={`/owner/venues/${v.id}`} className={`block ${live ? '' : 'opacity-60 grayscale'}`}><div className="h-36"><PhotoSlider photos={(v.photos ?? []).map((u: string) => ({ url: u }))} alt={v.name} fallback={<VenueCover src={v.cover_image ?? null} name={v.name} />} /></div>
-                <div className="space-y-1 p-4"><div className="flex items-center justify-between gap-2"><h3 className="text-2xl font-bold">{v.name}</h3><Badge status={v.status}>{STATUS_HELP[v.status]?.label ?? v.status}</Badge></div>
+                <div className="space-y-1 p-4"><div className="flex items-center justify-between gap-2"><h3 className="text-2xl font-bold">{v.name}</h3>{jusgo.isManaged(v.id) && <JusgoBadge />}<Badge status={v.status}>{STATUS_HELP[v.status]?.label ?? v.status}</Badge></div>
                   <p className="text-sm text-muted">{v.city} · {v.area_count} area{v.area_count === 1 ? '' : 's'}</p>
                   {v.status === 'rejected' && v.rejection_reason && <p className="text-xs text-danger">Rejected: {v.rejection_reason}</p>}
                   {v.status === 'pending' && <p className="text-xs text-muted">Waiting for approval. It cannot be edited until PlaynX reviews it. Customers can book it once it is approved.</p>}
                   {v.status === 'draft' && <p className="text-xs text-muted">Your owner account is approved, but each venue is approved separately. Press <b>Send for approval</b> when it is ready.</p>}</div></Link>
-              <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line p-3">
+              <JusgoGuard venueId={v.id} what="switching this venue on or off" banner={false}><div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line p-3">
                 {v.status === 'pending' && <><button type="button" disabled title="Locked while the venue is under approval" className="btn-ghost !py-1.5 cursor-not-allowed opacity-50">Edit</button><Link to={`/owner/venues/${v.id}`} className="btn-ghost !py-1.5">View</Link></>}
                 {!['pending', 'suspended'].includes(v.status) && <Link to={`/owner/venues/${v.id}`} className="btn-ghost !py-1.5">Edit</Link>}
                 {['draft', 'rejected'].includes(v.status) && <Button className="!py-1.5" loading={busyOn(v.id, 'send-for-approval')} onClick={() => act.mutate({ id: v.id, what: 'send-for-approval' })}>Send for approval</Button>}
                 {v.status === 'ready' && <Button className="!py-1.5" loading={busyOn(v.id, 'publish')} onClick={() => act.mutate({ id: v.id, what: 'publish' })}>Publish</Button>}
                 {v.status === 'approved' && <ConfirmButton variant="ghost" className="!py-1.5" message={`Deactivate ${v.name}? Customers will no longer see or book it. Existing bookings are not affected. You can publish it again any time.`} onConfirm={() => act.mutate({ id: v.id, what: 'unpublish' })}>{busyOn(v.id, 'unpublish') ? 'Deactivating…' : 'Deactivate'}</ConfirmButton>}
                 {v.status === 'suspended' && <span className="text-xs text-muted">Suspended by PlaynX. Contact support.</span>}
-              </div>
+              </div></JusgoGuard>
             </article>);
         })}</div>}
       </QueryBoundary></div>
@@ -114,7 +115,7 @@ export function VenueEditorPage() {
             <Card className="space-y-3 p-5"><h2 className="text-xl font-bold">360° Venue View</h2>
               {pano ? <PanoramaViewer src={pano.url} alt={`${venue.name} 360° view`} /> : <p className="text-sm text-muted">No 360° photo yet. Add one in the Edit venue tab.</p>}</Card></div>)}
           {tab === 'areas' && <AreasTab venue={venue} />}
-          {tab === 'edit' && <VenueForm venue={venue} />}
+          {tab === 'edit' && <JusgoGuard venueId={venue.id} what="the venue details and photos"><VenueForm venue={venue} /></JusgoGuard>}
         </div>);
     }}</QueryBoundary>
   );
@@ -190,7 +191,7 @@ export function AreasTab({ venue }: { venue: any }) {
   const upcoming = upcomingQ.data?.bookings ?? [];
   const flip = (a: any) => { if (a.is_active) setConfirmOff(a); else toggle.mutate(a); };
   return (
-    <div className="space-y-4">
+    <JusgoGuard venueId={venue.id} what="the playing areas, their slots, hours and blocked times"><div className="space-y-4">
 
       <div className="flex flex-wrap items-center justify-between gap-3"><p className="min-w-0 flex-1 basis-56 text-sm text-muted">Each playing area (e.g. "Turf A", "Court 1") is booked independently.</p><Button className="shrink-0 whitespace-nowrap" onClick={() => (approved ? setEdit('new') : setNotApproved(true))}>+ Add area</Button></div>
       <Modal open={notApproved} onClose={() => setNotApproved(false)} title="Venue not approved yet">
@@ -257,7 +258,7 @@ export function AreasTab({ venue }: { venue: any }) {
       {edit && <AreaModal venue={venue} area={edit === 'new' ? null : edit} sports={sports.data?.sports ?? []} onClose={() => setEdit(null)} onSaved={refresh} />}
       {manage?.what === 'schedule' && <ScheduleModal area={manage.area} sports={sports.data?.sports ?? []} onClose={() => setManage(null)} onSaved={refresh} />}
       {manage?.what === 'blocks' && <BlocksModal area={manage.area} onClose={() => setManage(null)} />}
-    </div>
+    </div></JusgoGuard>
   );
 }
 

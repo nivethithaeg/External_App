@@ -214,7 +214,7 @@ export function staffRoutes(ctx: Ctx) {
       `SELECT a.id, a.name, v.id AS venue_id, v.name AS venue_name, v.timezone FROM playing_areas a JOIN venues v ON v.id=a.venue_id
         WHERE v.owner_id=$1${only(o)} AND a.is_active AND v.status IN ('ready','approved') ORDER BY v.name, a.name`, [o.owner_id])).rows;
     const blocks = (await ctx.db.query(
-      `SELECT b.id, lower(b.during) AS starts_at, upper(b.during) AS ends_at, b.notes AS reason, a.name AS area_name, v.name AS venue_name, v.timezone
+      `SELECT b.id, lower(b.during) AS starts_at, upper(b.during) AS ends_at, b.notes AS reason, a.name AS area_name, v.id AS venue_id, v.name AS venue_name, v.timezone
          FROM bookings b JOIN venues v ON v.id=b.venue_id JOIN playing_areas a ON a.id=b.area_id
         WHERE v.owner_id=$1${only(o)} AND b.status='blocked' AND b.block_kind='blocked' AND b.event_kind IS NULL AND upper(b.during) > now() ORDER BY lower(b.during)`, [o.owner_id])).rows;
     res.json({ areas, blocks });

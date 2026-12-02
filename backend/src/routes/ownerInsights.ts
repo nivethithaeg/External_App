@@ -146,7 +146,7 @@ export function ownerInsightRoutes(ctx: Ctx) {
   // ------------------------------------------------ blocked slots / maintenance
   r.get('/blocks', async (req, res) => {
     const { rows } = await ctx.db.query(
-      `SELECT b.id, b.block_kind AS kind, b.notes AS reason, lower(b.during) AS starts_at, upper(b.during) AS ends_at, a.id AS area_id, a.name AS area_name, v.name AS venue_name, v.timezone
+      `SELECT b.id, b.block_kind AS kind, b.notes AS reason, lower(b.during) AS starts_at, upper(b.during) AS ends_at, a.id AS area_id, a.name AS area_name, v.id AS venue_id, v.name AS venue_name, v.timezone
          FROM bookings b JOIN playing_areas a ON a.id=b.area_id JOIN venues v ON v.id=b.venue_id WHERE v.owner_id=$1 AND b.status='blocked' AND upper(b.during) > now() ORDER BY lower(b.during)`, [uid(req)]);
     res.json({ blocks: rows });
   });

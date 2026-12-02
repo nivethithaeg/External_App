@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiError, del, get, post, put } from '../../lib/api';
 import { BarChart } from '../../components/BarChart';
 import { Badge, Button, Card, ConfirmButton, Empty, ErrorBox, Input, Loading, Modal, PageHeader, QueryBoundary, Select, Stat, Table, Tabs, TimeInput } from '../../components/ui';
+import { JusgoGuard } from '../../components/JusgoNotices';
 import { useToast } from '../../lib/toast';
 import { AreasTab, DocumentsTab } from './VenueEditor';
 import { ScheduleModal } from './AreaSchedule';
@@ -106,7 +107,7 @@ function WithVenue({ children, label = 'Venue', editableWhenPending = false, alw
   if (!list.data!.venues.length) return <Empty title="No venues yet" hint="Add a venue first." action={<Link to="/owner/venues/new" className="btn-primary">Add venue</Link>} />;
   return (
     <div className="space-y-5">
-      {(alwaysPick || list.data!.venues.length > 1) && <div className="max-w-sm"><Select label={label} value={id} onChange={(e) => setSel(e.target.value)}>{list.data!.venues.map((v) => <option key={v.id} value={v.id}>{v.name}{v.city ? ` · ${v.city}` : ''}{['ready', 'approved'].includes(v.status) ? '' : ` · ${({ pending: 'Waiting for approval', draft: 'Not sent for approval yet', rejected: 'Needs changes', suspended: 'Suspended' } as Record<string, string>)[v.status] ?? 'Waiting for approval'}`}</option>)}</Select></div>}
+      {(alwaysPick || list.data!.venues.length > 1) && <div className="max-w-sm" data-jusgo-free><Select label={label} value={id} onChange={(e) => setSel(e.target.value)}>{list.data!.venues.map((v) => <option key={v.id} value={v.id}>{v.name}{v.city ? ` · ${v.city}` : ''}{['ready', 'approved'].includes(v.status) ? '' : ` · ${({ pending: 'Waiting for approval', draft: 'Not sent for approval yet', rejected: 'Needs changes', suspended: 'Suspended' } as Record<string, string>)[v.status] ?? 'Waiting for approval'}`}</option>)}</Select></div>}
       {det.isLoading ? <Loading /> : det.isError ? <ErrorBox error={det.error} retry={() => det.refetch()} /> : det.data && (det.data.venue.status === 'pending' && !editableWhenPending
         ? <><p role="status" className="rounded-xl border border-warn/40 bg-warn/10 p-3 text-sm"><b>Under approval.</b> This venue was sent to PlaynX, so its details can't be changed until it is reviewed.</p>
           <fieldset disabled aria-label="Locked while under approval" className="m-0 min-w-0 border-0 p-0 opacity-70">{children(det.data.venue)}</fieldset></>
@@ -186,8 +187,8 @@ function HoursByArea({ venue, onEdit }: { venue: any; onEdit(a: any): void }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted"><b className="text-ink">{venue.name}</b> · {[venue.locality, venue.city].filter(Boolean).join(', ')} · {venue.areas.length} playing area{venue.areas.length === 1 ? '' : 's'}</p>
-      {venue.areas.length > 1 && <div className="max-w-sm"><Select label="Playing area" value={areaId} onChange={(e) => setAreaId(e.target.value)}><option value="">All playing areas</option>{venue.areas.map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></div>}
-      {areas.map((a: any) => <AreaScheduleCard key={a.id} a={a} onEdit={() => onEdit(a)} />)}
+      {venue.areas.length > 1 && <div className="max-w-sm" data-jusgo-free><Select label="Playing area" value={areaId} onChange={(e) => setAreaId(e.target.value)}><option value="">All playing areas</option>{venue.areas.map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></div>}
+      <JusgoGuard venueId={venue.id} what="the opening hours">{areas.map((a: any) => <AreaScheduleCard key={a.id} a={a} onEdit={() => onEdit(a)} />)}</JusgoGuard>
     </div>
   );
 }
@@ -258,7 +259,7 @@ function PricePreview({ area }: { area: any }) {
   const q = useQuery({ queryKey: ['price-preview', area.id, date], enabled: !!sid, queryFn: () => get<{ slots: any[] }>(`/areas/${area.id}/slots`, { date, sportId: sid, duration: dur }) });
   const slots = (q.data?.slots ?? []).filter((x) => x.reason !== 'past');
   return (
-    <section aria-label="Price preview" className="space-y-3 rounded-xl border border-line p-4"><div className="flex flex-wrap items-end justify-between gap-3"><h4 className="text-base font-bold">Price preview</h4><div className="w-44"><Input label="Preview date" type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></div></div>
+    <section aria-label="Price preview" className="space-y-3 rounded-xl border border-line p-4"><div className="flex flex-wrap items-end justify-between gap-3"><h4 className="text-base font-bold">Price preview</h4><div className="w-44" data-jusgo-free><Input label="Preview date" type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></div></div>
       {q.isLoading ? <p className="text-sm text-muted">Loading prices…</p> : slots.length === 0 ? <p className="text-sm text-muted">No time slots on this day.</p> : (
         <>{slots.some((x) => x.price == null) && <p role="status" className="rounded-lg bg-warn/10 px-3 py-2 text-sm text-warn">Some times have no price, so they cannot be booked.</p>}
           <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label={`Prices on ${date}`}>{slots.map((x) => <li key={x.startsAt} className="rounded-xl border border-line px-3 py-2 text-sm"><div className="font-semibold">{fmtTime(x.startsAt)}</div><div className={x.price == null ? 'text-xs text-danger' : 'text-xs'}>{x.price == null ? 'Price not set' : money(x.price)}</div></li>)}</ul></>)}
@@ -312,7 +313,7 @@ function AreaPick({ areas, children }: { areas: any[]; children(area: any): Reac
   const [id, setId] = useState(sp.get('area') ?? '');
   const area = areas.find((a) => a.id === id) ?? areas[0];
   return (<div className="space-y-4">
-    <div className="-mt-2 max-w-sm"><Select label="Select playing area" value={area.id} onChange={(e) => setId(e.target.value)}>{areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></div>
+    <div className="-mt-2 max-w-sm" data-jusgo-free><Select label="Select playing area" value={area.id} onChange={(e) => setId(e.target.value)}>{areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></div>
     {children(area)}</div>);
 }
 export function PricingPage() {
@@ -326,9 +327,9 @@ export function PricingPage() {
     <div><PageHeader title="Pricing & rates" subtitle="Hourly prices by time window, sport and day type. Changes apply to new bookings immediately." />
       <div className="space-y-8">
         <WithVenue editableWhenPending alwaysPick label="Select venue">{(v) => v.areas.length === 0 ? <Empty title="No playing areas" hint="Add a playing area first." action={<Link className="btn-primary" to={`/owner/areas?venue=${v.id}`}>Add area</Link>} /> : (
-          <div className="space-y-4"><AreaPick areas={v.areas}>{(a: any) => (
+          <JusgoGuard venueId={v.id} what="the prices"><div className="space-y-4"><AreaPick areas={v.areas}>{(a: any) => (
             <AreaPricing key={a.id} area={a} sportName={name} dayLabel={dayLabel} onSlotWise={() => setEdit(a)} onSaved={() => { qc.invalidateQueries({ queryKey: ['owner-venue', v.id] }); qc.invalidateQueries({ queryKey: ['owner-pricing-history'] }); qc.invalidateQueries({ queryKey: ['price-preview', a.id] }); qc.invalidateQueries({ queryKey: ['pricing-gate'] }); qc.invalidateQueries({ queryKey: ['owner-overview'] }); }} />)}</AreaPick><SpecialDatesCard venueId={v.id} />
-            {edit && <ScheduleModal area={edit} sports={sports.data?.sports ?? []} onClose={() => setEdit(null)} onSaved={() => { qc.invalidateQueries({ queryKey: ['owner-venue', v.id] }); qc.invalidateQueries({ queryKey: ['owner-pricing-history'] }); qc.invalidateQueries({ queryKey: ['price-preview', edit.id] }); qc.invalidateQueries({ queryKey: ['pricing-gate'] }); qc.invalidateQueries({ queryKey: ['owner-overview'] }); }} />}</div>)}</WithVenue>
+            {edit && <ScheduleModal area={edit} sports={sports.data?.sports ?? []} onClose={() => setEdit(null)} onSaved={() => { qc.invalidateQueries({ queryKey: ['owner-venue', v.id] }); qc.invalidateQueries({ queryKey: ['owner-pricing-history'] }); qc.invalidateQueries({ queryKey: ['price-preview', edit.id] }); qc.invalidateQueries({ queryKey: ['pricing-gate'] }); qc.invalidateQueries({ queryKey: ['owner-overview'] }); }} />}</div></JusgoGuard>)}</WithVenue>
         <section><h2 className="mb-3 text-3xl font-bold">Pricing history</h2>
           <QueryBoundary q={hist} empty={(d) => d.history.length === 0 && <p className="text-sm text-muted">No pricing changes recorded yet.</p>}>
             {(d) => <ul className="space-y-3">{d.history.map((h, i) => (

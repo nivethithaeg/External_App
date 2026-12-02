@@ -6,6 +6,7 @@ import { authenticate, requireRole } from '../middleware/auth.js';
 import { HttpError, notFound } from '../errors.js';
 import { parse } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
+import { jusgoInboundStatus } from '../lib/jusgoBookings.js';
 
 /*
  * Booking sync for partner apps such as JusGo. A venue owner makes an API key in the owner portal and gives it to the partner,
@@ -24,7 +25,9 @@ export function ownerSyncKeyRoutes(ctx: Ctx) {
   r.use('/sync-key', authenticate(ctx), requireRole('owner'));
   r.get('/sync-key', async (req, res) => {
     const k = (await ctx.db.query('SELECT key_prefix, created_at, last_used_at FROM owner_sync_keys WHERE owner_id=$1', [req.user!.id])).rows[0];
-    res.json({ key: k ? { prefix: k.key_prefix, createdAt: k.created_at, lastUsedAt: k.last_used_at } : null });
+    // and whether changes made in JusGo are reaching PlaynX (shown on the same page)
+    res.json({ key: k ? { prefix: k.key_prefix, createdAt: k.created_at, lastUsedAt: k.last_used_at } : null,
+      inbound: { configured: !!ctx.jusgo?.configured, ...jusgoInboundStatus } });
   });
   /** Makes a new key, replacing any old one (which stops working at once). The key is returned this one time only. */
   r.post('/sync-key', async (req, res) => {
@@ -48,6 +51,13 @@ export function ownerSyncKeyRoutes(ctx: Ctx) {
 /** The partner side, mounted at /api/playnx. */
 export function partnerSyncRoutes(ctx: Ctx) {
   const r = Router();
+  /** Whether changes made in JusGo are reaching PlaynX: no keys or customer data, just times and the last error, for checking the setup. */
+  r.get('/status', (_req, res) => {
+    let host = ''; try { host = new URL(ctx.cfg.JUSGO_API_URL).host; } catch { /* not a URL */ }
+    const k = ctx.cfg.JUSGO_API_KEY;
+    res.json({ jusgo: { keySet: !!k, keyKind: k.startsWith('jsg_live_') ? 'live' : k.startsWith('jsg_test_') ? 'sandbox' : k ? 'other' : 'none',
+      apiHost: host, pollSeconds: Number(process.env.JUSGO_POLL_SECONDS ?? 2), ...jusgoInboundStatus } });
+  });
   r.use(async (req: any, _res, next) => {
     try {
       const raw = String(req.get('authorization') ?? '').trim().replace(/^Bearer\s+/i, '');

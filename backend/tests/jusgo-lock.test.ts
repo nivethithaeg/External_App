@@ -44,4 +44,21 @@ describe('venues linked with JusGo are changed in JusGo only', () => {
     locked(await request(env.app).post('/api/staff/blocks').set(staff).send({ areaId: f.area.id, startsAt: ist(day, '10:00'), endsAt: ist(day, '11:00'), reason: 'Rain' }));
     await request(env.app).get('/api/staff/blocks').set(staff).expect(200);
   });
+
+  it('photos and switching a venue off or on are locked too; a venue JusGo does not have yet (not approved) stays editable', async () => {
+    const admin = await createAdmin(env); const f: any = await createApprovedVenue(env, admin); const own = f.owner.auth;
+    await request(env.app).post('/api/owner/sync-key').set(own).expect(201);
+    locked(await request(env.app).post(`/api/owner/venues/${f.venue.id}/unpublish`).set(own));
+    locked(await request(env.app).post(`/api/owner/venues/${f.venue.id}/media`).set(own).attach('file', Buffer.from('x'), { filename: 'a.jpg', contentType: 'image/jpeg' }));
+    const draft = (await request(env.app).post('/api/owner/venues').set(own).send({ name: 'Draft Arena', address: '9 Hill Road, Erode', city: 'Erode', pincode: '638001', lat: 11.34, lng: 77.71 }).expect(201)).body.venue;
+    await request(env.app).put(`/api/owner/venues/${draft.id}`).set(own).send({ name: 'Draft Arena 2' }).expect(200);
+    // the website asks which venues to show read only
+    const m = (await request(env.app).get('/api/owner/jusgo-managed').set(own).expect(200)).body;
+    expect(m).toEqual({ linked: true, venueIds: [f.venue.id] });
+  });
+
+  it('nothing is managed in JusGo for an owner without a key', async () => {
+    const admin = await createAdmin(env); const f: any = await createApprovedVenue(env, admin);
+    expect((await request(env.app).get('/api/owner/jusgo-managed').set(f.owner.auth).expect(200)).body).toEqual({ linked: false, venueIds: [] });
+  });
 });
