@@ -127,6 +127,10 @@ export function OwnerSyncPage() {
   return (
     <div className="max-w-3xl space-y-5">
       <PageHeader title="JusGo sync" subtitle="Let JusGo read your PlaynX bookings, so a slot booked here is closed on JusGo too." />
+      <div role="note" className="space-y-1 rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm">
+        <p><b>Once you make a key, these are changed only in JusGo:</b> venue details, playing areas (courts), slots and opening hours, prices and blocked times.</p>
+        <p className="text-muted">This is JusGo's rule for partner apps. If you or your staff try such a change in PlaynX, a pop-up says to make it in JusGo instead. New venues, photos, documents and bookings still work here. Remove the key to change them in PlaynX again.</p>
+      </div>
       <Card className="space-y-3 p-5"><h2 className="text-xl font-bold">1. Fill these in on JusGo</h2>
         <p className="text-sm text-muted">In JusGo, open <b>Booking sync</b> and enter these values.</p>
         <dl className="divide-y divide-line rounded-xl border border-line">{ROWS.map(([k, v]) => (
@@ -140,8 +144,8 @@ export function OwnerSyncPage() {
             <p><b>Your new key.</b> Copy it now and paste it into JusGo's <b>API key for JusGo</b> box. It is shown only this once.</p>
             <div className="flex flex-wrap items-center gap-2"><code className="break-all rounded bg-surface px-2 py-1 font-mono">{fresh}</code><Button className="!py-1.5" onClick={() => copy(fresh)}>Copy key</Button></div></div>)
             : key ? <p className="text-sm">A key is set up (starts with <code className="rounded bg-surface2 px-1">{key.prefix}…</code>), made {fmtDateTime(key.createdAt)}. {key.lastUsedAt ? <>JusGo last read your bookings {fmtDateTime(key.lastUsedAt)}.</> : 'JusGo has not used it yet.'}</p>
-            : <p className="text-sm text-muted">No key yet. Make one and paste it into JusGo.</p>}
-          <p className="text-xs text-muted">JusGo can only read your own venues and bookings with it, never change them. Each booking's customer name, mobile and price go to your JusGo calendar so you see them there; emails are never sent. Blocked times are not sent: block them in JusGo too.</p>
+            : <p className="text-sm text-muted">No key yet. Make one and paste it into JusGo. From then on, venue, court, slot, price and block changes are made in JusGo only.</p>}
+          <p className="text-xs text-muted">JusGo can only read your own venues and bookings with it, never change them. Each booking's customer name, mobile and price go to your JusGo calendar so you see them there; emails are never sent. Blocked times are not sent: block them in JusGo.</p>
           {confirmNew ? (<div className="flex flex-wrap items-center gap-2 rounded-xl bg-warn/10 p-3 text-sm"><span>The old key stops working at once. You must paste the new one into JusGo.</span>
             <Button loading={make.isPending} onClick={() => make.mutate()}>Make a new key</Button><Button variant="ghost" onClick={() => setConfirmNew(false)}>Cancel</Button></div>)
             : <div className="flex flex-wrap gap-2"><Button loading={make.isPending} onClick={() => (key ? setConfirmNew(true) : make.mutate())}>{key ? 'Make a new key' : 'Make API key'}</Button>
