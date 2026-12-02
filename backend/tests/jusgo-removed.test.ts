@@ -6,21 +6,22 @@ describe('JusGo booking sync removed', () => {
   let env: TestEnv;
   beforeAll(async () => { env = await setup(); });
 
-  it('has no JusGo sync or partner endpoints, but the JusGo sign-up and its webhook stay', async () => {
+  it('the JusGo sign-up, its webhook and the partner feed with an owner key stay', async () => {
     expect((await request(env.app).post('/api/auth/jusgo-link').send({ email: 'a@b.co' })).status).toBe(400); // still there: asks for the Owner ID
-    expect((await request(env.app).get('/api/playnx/venues')).status).toBe(404);
-    expect((await request(env.app).get('/api/playnx/bookings')).status).toBe(404);
+    expect((await request(env.app).get('/api/playnx/venues')).status).toBe(200);
+    expect((await request(env.app).get('/api/playnx/bookings')).status).toBe(200);
+    expect((await request(env.app).get('/api/playnx/status')).status).toBe(401); // the JusGo -> PlaynX status is gone (no key: refused)
     const o = await registerUser(env, 'owner');
-    expect((await request(env.app).get('/api/owner/sync-key').set(o.auth)).status).toBe(404);
+    expect((await request(env.app).get('/api/owner/sync-key').set(o.auth)).status).toBe(200);
     expect((await request(env.app).post('/api/webhooks/jusgo').set('Content-Type', 'application/json').send('{}')).status).toBe(401); // still there: signature checked
   });
 
   it('has no JusGo tables or columns, and renames still work', async () => {
     const tables = (await env.db.query(`SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name IN
-      ('jusgo_slot_blocks','jusgo_area_links','owner_sync_keys','booking_sync_removed')`)).rows;
+      ('jusgo_slot_blocks','jusgo_area_links')`)).rows;
     expect(tables).toEqual([]);
     const cols = (await env.db.query(`SELECT table_name, column_name FROM information_schema.columns WHERE table_schema='public' AND
-      ((table_name='bookings' AND column_name='sync_updated_at') OR (table_name='name_changes' AND column_name='changed_from'))`)).rows;
+      (table_name='name_changes' AND column_name='changed_from')`)).rows;
     expect(cols).toEqual([]);
     // names_spread no longer points at a dropped table: renaming a user, venue and playing area works and is recorded
     const owner = (await env.db.query(`INSERT INTO users (email, password_hash, full_name, role) VALUES ('rn@x.co','x','Old Owner','owner') RETURNING id`)).rows[0];

@@ -76,7 +76,7 @@ describe('venue-owner tables carry JusGo names and fields', () => {
     const c = await registerUser(env, 'customer');
     const sb = await startBooking(env, c, f, ist(dayAhead(3), '10:00'));
     const bid = sb.booking.body.bookingId;
-    const names = async () => (await env.db.query('SELECT customer_name, venue_name, area_name, sport_name FROM bookings WHERE id=$1', [bid])).rows[0];
+    const names = async () => (await env.db.query('SELECT customer_name, venue_name, area_name, sport_name, sync_updated_at FROM bookings WHERE id=$1', [bid])).rows[0];
     const before = await names();
     const fullName = (await env.db.query('SELECT full_name FROM users WHERE id=$1', [c.id])).rows[0].full_name;
     expect(before).toMatchObject({ customer_name: fullName, venue_name: f.venue.name, area_name: f.area.name, sport_name: f.football.name });
@@ -86,6 +86,7 @@ describe('venue-owner tables carry JusGo names and fields', () => {
     await env.db.query(`UPDATE users SET full_name='Customer Renamed' WHERE id=$1`, [c.id]);
     const after = await names();
     expect(after).toMatchObject({ customer_name: 'Customer Renamed', venue_name: 'Venue Renamed', area_name: 'Court Renamed' });
+    expect(after.sync_updated_at).toEqual(before.sync_updated_at); // only names changed: nothing new for the partner feed
     expect((await env.db.query('SELECT venue_name FROM playing_areas WHERE id=$1', [f.area.id])).rows[0].venue_name).toBe('Venue Renamed');
     expect((await env.db.query('SELECT owner_name FROM venues WHERE id=$1', [f.venue.id])).rows[0].owner_name).toEqual(expect.any(String));
     const pub = (await request(env.app).get(`/api/venues/${f.venue.id}`).expect(200)).body.venue;
