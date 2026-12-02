@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import net from 'node:net';
+import dns from 'node:dns/promises';
 import path from 'node:path';
 import { ownerStaffRoutes, staffRoutes } from './routes/staff.js';
 import express from 'express';
@@ -53,7 +55,10 @@ export function createApp(ctx: Ctx) {
     res.status(204).end();
   });
   app.get('/api/health', async (_req, res) => {
-    try { await ctx.db.query('SELECT 1'); res.json({ status: 'ok' }); } catch { res.status(503).json({ status: 'db_unavailable' }); }
+    try { await ctx.db.query('SELECT 1'); res.json({ status: 'ok' }); } catch (e: any) {
+      // say why, without the address or password: the error, whether the name resolves and whether the port answers at all
+      res.status(503).json({ status: 'db_unavailable', reason: `${e?.code ?? ''} ${e?.message ?? ''}`.trim().slice(0, 200), network: await probeDb(ctx.cfg.DATABASE_URL) });
+    }
   });
 
   app.use('/api/auth/login', strict);
@@ -97,4 +102,21 @@ export function createApp(ctx: Ctx) {
   app.use(notFoundHandler);
   app.use(errorHandler);
   return app;
+}
+
+/** Health-check help when the database can't be reached: does the host name resolve, and does its port accept a connection? */
+async function probeDb(url: string | undefined) {
+  let host = '', port = 5432;
+  try { const u = new URL(url ?? ''); host = u.hostname; port = Number(u.port || 5432); } catch { return { error: 'DATABASE_URL is not a valid address' }; }
+  let dnsResult: string;
+  try { const a = await dns.lookup(host, { all: true }); dnsResult = `ok (${a.map((x) => `IPv${x.family}`).join(', ')})`; } catch (e: any) { return { port, dns: `failed ${e?.code ?? ''}` }; }
+  const tcp = await new Promise<string>((resolve) => {
+    const started = Date.now();
+    const s = net.connect({ host, port });
+    const done = (r: string) => { s.destroy(); resolve(r); };
+    s.setTimeout(5000, () => done('no answer in 5 s (blocked by a firewall?)'));
+    s.once('connect', () => done(`open in ${Date.now() - started} ms`));
+    s.once('error', (e: any) => done(`failed ${e?.code ?? e?.message ?? ''}`));
+  });
+  return { port, dns: dnsResult, tcp };
 }
