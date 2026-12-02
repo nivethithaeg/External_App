@@ -104,10 +104,10 @@ const CUSTOMER_MORE = {
 };
 
 const OWNER_MORE = {
-  intro: 'Venue Owners are responsible for creating and managing the venue structure within JusGo. The Venue Owner is the starting point of the venue hierarchy.',
+  intro: 'Venue Owners are responsible for creating and managing the venue structure within PlaynX. The Venue Owner is the starting point of the venue hierarchy.',
   sections: [
-    { title: 'Main responsibilities', items: ['Register as a Venue Owner.', 'Manage the Venue Owner profile.', 'Create and manage venues.', 'Create and manage playing areas within venues.', 'Manage newly created playing areas.', 'Approve external integration requests.', 'Review integration-related requests.', 'Control which venues are shared with connected external applications.'] },
-    { title: 'Available functionality', items: ['Configure supported sports.', 'Configure opening hours for each playing area.', 'Configure slot duration and slot timings.', 'Configure advance booking limits.', 'Configure minimum and maximum booking duration.', 'Configure instant booking rules.', 'Configure base pricing.', 'Configure external-app-specific pricing.', 'Manage availability.', 'Manage venue blocks and maintenance periods.', 'Configure cancellation rules.', 'Manage bookings and cancellations.'] },
+    { title: 'Main responsibilities', items: ['Register as a Venue Owner.', 'Manage the Venue Owner profile.', 'Create and manage venues.', 'Create and manage playing areas within venues.', 'Manage newly created playing areas.'] },
+    { title: 'Available functionality', items: ['Configure supported sports.', 'Configure opening hours for each playing area.', 'Configure slot duration and slot timings.', 'Configure advance booking limits.', 'Configure minimum and maximum booking duration.', 'Configure instant booking rules.', 'Configure base pricing.', 'Manage availability.', 'Manage venue blocks and maintenance periods.', 'Configure cancellation rules.', 'Manage bookings and cancellations.'] },
     { title: 'Staff management', items: ['Create staff accounts for the people who run your venues.', 'Choose exactly which sections each staff member can view or manage.', 'Activate, deactivate or remove staff accounts at any time.', 'Staff work inside your Venue Owner portal; subscription and revenue stay with the Venue Owner only.'] },
   ],
 };

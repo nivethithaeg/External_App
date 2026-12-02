@@ -39,7 +39,7 @@ const schema = z.object({
   PAYOUTS_TEST_MODE: z.enum(['true', 'false']).default('false'),
   ADMIN_MFA: z.enum(['true', 'false']).default('true'), // admins sign in with password + an authenticator app code
   JUSGO_API_URL: z.string().default('https://api.jusgo.in/functions/v1/partner-api'),
-  JUSGO_API_KEY: z.string().default(''), // <client_id>.<secret> (jsg_live_ / jsg_test_); backend only
+  JUSGO_API_KEY: z.string().default(''), // <client_id>.<secret> (jsg_live_ / jsg_test_); backend only; for "I'm already registered in JusGo" sign-up
   JUSGO_WEBHOOK_SECRET: z.string().default(''), // whsec_... from JusGo → API Setup → Webhook
   DATA_ENCRYPTION_KEY: z.string().default(''), // encrypts private documents and imported profiles; falls back to JWT_SECRET. Back it up: lost key = unreadable files
   MFA_ENCRYPTION_KEY: z.string().default(''), // encrypts authenticator secrets; falls back to JWT_SECRET (set this before going live so rotating JWT_SECRET does not reset 2FA)

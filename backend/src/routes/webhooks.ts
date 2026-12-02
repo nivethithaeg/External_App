@@ -20,7 +20,7 @@ async function isOurs(ctx: Ctx, event: any): Promise<boolean> {
 /** Mounted with express.raw() BEFORE the JSON parser: the signature is computed over the exact raw body. */
 export function webhookRoutes(ctx: Ctx) {
   const r = Router();
-  /** JusGo customer-link events (signed with the JusGo webhook secret) */
+  /** JusGo sign-up events ("I'm already registered in JusGo"), signed with the JusGo webhook secret */
   r.post('/jusgo', (req, res) => handleJusgoWebhook(ctx, req, res));
   r.post('/razorpay', async (req, res) => {
     const raw: Buffer = req.body;
