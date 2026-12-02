@@ -24,7 +24,13 @@ export function createPgDb(connectionString: string, ssl: boolean): Db {
     // the database is far away: opening a connection takes about a second, so keep them open between clicks instead of
     // closing them after 10 idle seconds (the default)
     idleTimeoutMillis: 5 * 60_000, keepAlive: true,
+    // when the database can't be reached (paused project, pooler out of connections, network trouble) give up instead of
+    // making the request wait forever: the visitor then sees "try again in a minute" instead of a browser time-out
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 18_000, // just under the website's 20-second request limit
   });
+  // a pooled connection that the database drops while idle must not crash the whole app
+  pool.on('error', (e) => console.error('[db] idle connection error:', e.message));
   return {
     async query(text, params) {
       const r = await pool.query(text, params as any[]);
@@ -50,7 +56,7 @@ export function createPgDb(connectionString: string, ssl: boolean): Db {
         client.release();
       }
     },
-    async exec(sql) { await pool.query(sql); },
+    async exec(sql) { await pool.query({ text: sql, query_timeout: 10 * 60_000 } as any); }, // migrations may take longer than a click
     close: () => pool.end(),
   };
 }
