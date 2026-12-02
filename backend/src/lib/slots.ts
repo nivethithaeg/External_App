@@ -92,7 +92,9 @@ export async function quote(q: Queryable, ctx: AreaContext, sportId: number, sta
 export interface SlotView { startsAt: string; endsAt: string; price: number | null; available: boolean; reason?: 'past' | 'booked' | 'held' | 'blocked' | 'unpriced' }
 
 export async function listSlots(q: Queryable, ctx: AreaContext, sportId: number, date: string, durationMin: number, now: Date, forUserId?: string): Promise<SlotView[]> {
-  assertDuration(ctx, durationMin);
+  // The list may also be asked for one slot at a time (the area's slot length), even when the shortest booking is longer: the
+  // customer then joins neighbouring slots. The booking itself is still checked against the minimum and maximum (quote).
+  if (!(durationMin === ctx.area.slot_minutes && durationMin <= ctx.area.max_duration_minutes)) assertDuration(ctx, durationMin);
   const maxDays = await getSetting<number>(q, 'max_advance_booking_days', 60);
   const dow = (await q.query(`SELECT extract(dow FROM $1::date)::int AS dow`, [date])).rows[0].dow as number;
   const open = await openingFor(q, ctx.area.id, dow, date);

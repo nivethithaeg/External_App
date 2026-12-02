@@ -39,7 +39,7 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
   const [sportId, setSportId] = useState<number>(draft.current?.sportId ?? areas[0]?.sports[0]?.id ?? 0);
   const [date, setDate] = useState(draft.current?.date ?? (startDate && startDate >= todayISO() ? startDate : todayISO()));
   const [allTimes, setAllTimes] = useState(false); // the time filter from home can be switched off here
-  const [duration, setDuration] = useState(draft.current?.duration ?? areas[0]?.min_duration_minutes ?? 60);
+  const [duration, setDuration] = useState(draft.current?.duration ?? areas[0]?.slot_minutes ?? 60); // the slot list is one slot long; neighbouring slots are joined into one booking
   // the slots picked: one, or several neighbouring free slots booked together (up to the area's longest booking)
   const [picked, setPicked] = useState<Slot[]>([]);
   const setSelected = (s: Slot | null) => setPicked(s ? [s] : []);
@@ -47,7 +47,7 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
     : { ...picked[0], endsAt: picked[picked.length - 1].endsAt, price: picked.some((x) => x.price == null) ? null : Math.round(picked.reduce((n, x) => n + (x.price ?? 0), 0) * 100) / 100 } as Slot, [picked]);
   const pick = (s: Slot) => setPicked((cur) => {
     if (!area || !cur.length) return [s];
-    const multi = area.min_duration_minutes === area.slot_minutes; // slots that do not overlap can be joined
+    const multi = area.max_duration_minutes > area.slot_minutes; // neighbouring slots can be joined, up to the area's longest booking
     const first = cur[0], last = cur[cur.length - 1]; const i = cur.findIndex((x) => x.startsAt === s.startsAt);
     if (i >= 0) return cur.length === 1 ? [] : i === 0 ? cur.slice(1) : i === cur.length - 1 ? cur.slice(0, -1) : [s];
     const span = (a: Slot, b: Slot) => (new Date(b.endsAt).getTime() - new Date(a.startsAt).getTime()) / 60000;
@@ -56,6 +56,8 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
     return [s];
   });
   const bookMinutes = selected ? Math.round((new Date(selected.endsAt).getTime() - new Date(selected.startsAt).getTime()) / 60000) : 0;
+  /** fewer slots picked than the area's shortest booking: more neighbouring slots are needed before booking */
+  const tooShort = !!selected && !!area && bookMinutes < area.min_duration_minutes;
   const [coupon, setCoupon] = useState(() => { try { const c = sessionStorage.getItem('playnx_coupon') ?? ''; if (c) sessionStorage.removeItem('playnx_coupon'); return c; } catch { return ''; } }); /* a code picked on the Offers page */ const [couponInfo, setCouponInfo] = useState<{ code: string; discount: number } | null>(null);
   const [couponErr, setCouponErr] = useState('');
   const [lock, setLock] = useState<Lock | null>(null);
@@ -66,7 +68,7 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
   useEffect(() => { // reset dependent selections when the area changes
     if (!area) return;
     setSportId((s) => (area.sports.some((x) => x.id === s) ? s : area.sports[0]?.id ?? 0));
-    setDuration(area.min_duration_minutes); // no duration to pick: a booking is the playing area's slot length
+    setDuration(area.slot_minutes); // the slots are listed one slot long; the customer joins neighbouring ones (at least the area's minimum)
     setSelected(null);
   }, [area]);
 
@@ -102,7 +104,7 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
   const weekQs = useQueries({ queries: Array.from({ length: weeks > 1 && selected ? weeks - 1 : 0 }, (_, i) => {
     const d = new Date(new Date(selected!.startsAt).getTime() + (i + 1) * 7 * 86400000);
     const day = d.toLocaleDateString('en-CA', { timeZone: timezone });
-    return { queryKey: ['series-week', areaId, sportId, duration, day], queryFn: () => get<{ slots: Slot[] }>(`/areas/${areaId}/slots`, { date: day, sportId, duration }), enabled: summary, staleTime: 15000, startsAt: d.toISOString() };
+    return { queryKey: ['series-week', areaId, sportId, bookMinutes, day], queryFn: () => get<{ slots: Slot[] }>(`/areas/${areaId}/slots`, { date: day, sportId, duration: bookMinutes }), enabled: summary, staleTime: 15000, startsAt: d.toISOString() };
   }) });
   const weekRows = selected && weeks > 1 ? [{ startsAt: selected.startsAt, price: selected.price, ok: true, loading: false }, ...weekQs.map((q, i) => {
     const at = new Date(new Date(selected.startsAt).getTime() + (i + 1) * 7 * 86400000).getTime();
@@ -224,8 +226,8 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
                 <div className="text-xs">{s.available ? (discountPercent > 0 && s.price != null ? <><s className="opacity-60">{money(s.price)}</s> {money(Math.round(s.price * (100 - discountPercent)) / 100)}</> : money(s.price)) : <span className="no-underline">{REASON[s.reason ?? ''] ?? 'Taken'}</span>}</div>
               </button>))}
           </div>)}
-        {area && area.min_duration_minutes === area.slot_minutes && area.max_duration_minutes > area.slot_minutes && slots.length > 1 && (
-          <p className="mt-2 text-xs text-muted" role="status">{picked.length > 1 ? `${picked.length} slots picked · ${durationLabel(bookMinutes)}. ` : ''}To book more than one slot, tap the free slots next to it (up to {durationLabel(area.max_duration_minutes)}).</p>)}
+        {area && area.max_duration_minutes > area.slot_minutes && slots.length > 1 && (
+          <p className="mt-2 text-xs text-muted" role="status">{picked.length > 1 ? `${picked.length} slots picked · ${durationLabel(bookMinutes)}. ` : ''}{tooShort ? <b className="text-warn">Pick at least {durationLabel(area.min_duration_minutes)}: tap the free slots next to it. </b> : null}To book more than one slot, tap the free slots next to it (up to {durationLabel(area.max_duration_minutes)}).</p>)}
       </div>
 
       {selected && (
@@ -244,7 +246,7 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
       )}
       {lock && <p className={cx('rounded-xl bg-warn/10 px-3 py-2 text-center text-sm text-warn', secondsLeft <= 60 && 'hold-urgent')} role="timer">Slot held for you: {mm}:{ss}</p>}
       {error && <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
-      <Button className="w-full !py-3 text-base" disabled={!selected || area?.instant_booking === false} loading={busy === 'lock' || busy === 'pay'} onClick={() => (user ? setSummary(true) : book())}>
+      <Button className="w-full !py-3 text-base" disabled={!selected || tooShort || area?.instant_booking === false} loading={busy === 'lock' || busy === 'pay'} onClick={() => (user ? setSummary(true) : book())}>
         {!user ? 'Log in to book' : busy === 'pay' ? 'Complete payment…' : total === 0 && selected ? 'Review free booking' : `Review & pay ${selected ? money(advanceNow ?? total) : ''}`}
       </Button>
       <Modal open={summary && !!selected && !!area} onClose={() => setSummary(false)} title="Confirm your booking">
