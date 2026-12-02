@@ -152,7 +152,7 @@ describe('submission, review, correction and approval', () => {
     await submit(o, { acceptTerms: true }).expect(400); // declaration required
     await submit(o, { acceptTerms: false, declaration: true }).expect(400);
     const done = await submit(o).expect(200);
-    expect(done.body.reference).toMatch(/^KOA-\d{8}-[A-F0-9]{6}$/);
+    expect(done.body.reference).toMatch(/^PXA-\d{8}-[A-F0-9]{6}$/);
     const a = (await app(o)).body;
     expect(a.application).toMatchObject({ status: 'submitted', reference: done.body.reference, editable: false }); expect(a.accountStatus).toBe('verification_pending');
     expect(a.sections).toEqual({ contact: 'verified', business: 'under_review', identity: 'under_review' }); // no venue section
@@ -220,7 +220,7 @@ describe('submission, review, correction and approval', () => {
     const o = await newOwner(); await completeApplication(o); await submit(o).expect(200);
     expect((await request(env.app).get('/api/admin/dashboard').set(admin.auth)).body.pendingOwners).toBe(before + 1);
     const row = (await request(env.app).get('/api/admin/owners').set(admin.auth)).body.owners.find((x: any) => x.id === o.id);
-    expect(row).toMatchObject({ application_status: 'submitted', pending_documents: 4 }); expect(row.application_ref).toMatch(/^KOA-/);
+    expect(row).toMatchObject({ application_status: 'submitted', pending_documents: 4 }); expect(row.application_ref).toMatch(/^PXA-/);
     await request(env.app).post(`/api/admin/applications/${o.id}/decision`).set(admin.auth).send({ action: 'approve' }).expect(200);
     expect((await request(env.app).get('/api/admin/dashboard').set(admin.auth)).body.pendingOwners).toBe(before); // approved applications leave the queue
   });

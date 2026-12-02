@@ -95,13 +95,13 @@ const refuseChange = async () => {
 
 describe('owner gate and status-based redirection', () => {
   it('lets an owner awaiting approval into the portal, but every click says Waiting for admin approval', async () => {
-    app = appData({ accountStatus: 'verification_pending', application: { reference: 'KOA-20301201-A1B2C3', status: 'under_review', submittedAt: '2030-12-01T10:00:00Z', editable: false }, contact: { ...appData().contact, emailVerified: true },
+    app = appData({ accountStatus: 'verification_pending', application: { reference: 'PXA-20301201-A1B2C3', status: 'under_review', submittedAt: '2030-12-01T10:00:00Z', editable: false }, contact: { ...appData().contact, emailVerified: true },
       business: { type: 'sole_proprietorship', name: 'Mehta Sports' }, missing: [], sections: { contact: 'verified', business: 'under_review', identity: 'under_review' },
       events: [{ kind: 'submitted', note: 'Application submitted', created_at: '2030-12-01T10:00:00Z' }] });
     renderAt('/owner');
     expect(await screen.findByRole('heading', { level: 1, name: /^Welcome/ })).toBeInTheDocument();
     expect(screen.getByText(/waiting for admin approval/i)).toBeInTheDocument();
-    expect(screen.getByText('KOA-20301201-A1B2C3')).toBeInTheDocument();
+    expect(screen.getByText('PXA-20301201-A1B2C3')).toBeInTheDocument();
     expect(screen.getAllByText('Under review').length).toBeGreaterThanOrEqual(3); // contact is verified; the other sections are under review
     for (const l of ['Contact verification', 'Business verification', 'Identity verification']) expect(screen.getByText(l)).toBeInTheDocument();
     expect(screen.queryByText('Venue verification')).not.toBeInTheDocument(); // venues are added after approval
@@ -219,7 +219,7 @@ describe('registration wizard', () => {
   it('step 5: submit stays disabled until the terms and declaration are accepted, then shows the reference', async () => {
     app = appData({ contact: { ...appData().contact, emailVerified: true }, missing: [], business: { type: 'sole_proprietorship', name: 'Mehta Sports', panMasked: 'AB•••••4F', hasPan: true, address: '12 Park Rd', representativeName: 'Arjun Mehta' },
       identity: { type: 'aadhaar_masked', consentGiven: true, aadhaarMasked: 'XXXXXXXX1234' }, documents: [{ id: 'd1', docType: 'identity_proof', label: 'Aadhaar / Government ID copy', status: 'pending' }] });
-    vi.mocked(api.post).mockImplementation(async (url: string) => (url === '/owner/application/submit' ? { reference: 'KOA-20301201-ZZ99AA', message: 'Your PlaynX Venue Owner application has been submitted successfully. Our verification team will review your information and notify you about the approval status.' } : {}));
+    vi.mocked(api.post).mockImplementation(async (url: string) => (url === '/owner/application/submit' ? { reference: 'PXA-20301201-ZZ99AA', message: 'Your PlaynX Venue Owner application has been submitted successfully. Our verification team will review your information and notify you about the approval status.' } : {}));
     renderAt('/owner/application');
     expect(await screen.findByRole('heading', { name: 'Review & Submit' })).toBeInTheDocument();
     expect(screen.queryByText('Venue')).not.toBeInTheDocument(); expect(screen.getByText('AB•••••4F')).toBeInTheDocument(); // masked PAN in the summary, no venue block
@@ -233,7 +233,7 @@ describe('registration wizard', () => {
     expect(within(dlg).getAllByRole('listitem')).toHaveLength(6); expect(within(dlg).getByText('You will provide accurate information.')).toBeInTheDocument();
     await userEvent.click(within(dlg).getByRole('button', { name: 'Done' }));
     await userEvent.click(submit);
-    expect(await screen.findByText('KOA-20301201-ZZ99AA')).toBeInTheDocument();
+    expect(await screen.findByText('PXA-20301201-ZZ99AA')).toBeInTheDocument();
     expect(screen.getByText(/submitted successfully/)).toBeInTheDocument();
     expect(api.post).toHaveBeenCalledWith('/owner/application/submit', { acceptTerms: true, declaration: true });
   });

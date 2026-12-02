@@ -267,7 +267,7 @@ export function ownerApplicationRoutes(ctx: Ctx) {
     let ref: string = p.application_ref;
     if (!ref) {
       for (let i = 0; i < 5 && !ref; i++) {
-        const cand = `KOA-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+        const cand = `PXA-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
         if (!(await ctx.db.query('SELECT 1 FROM owner_profiles WHERE application_ref=$1', [cand])).rows[0]) ref = cand;
       }
     }
