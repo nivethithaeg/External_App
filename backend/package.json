@@ -9,6 +9,7 @@
     "start": "node dist/src/server.js",
     "migrate": "tsx src/migrate.ts",
     "seed:admin": "tsx scripts/seed-admin.ts",
+    "copy:s3": "tsx scripts/copy-supabase-to-s3.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "dev:local": "tsx scripts/dev-local.ts",
@@ -20,6 +21,7 @@
     "build:web": "node scripts/build-frontend.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1184.0",
     "@electric-sql/pglite": "^0.5.17",
     "@supabase/supabase-js": "^2.119.0",
     "@types/bcryptjs": "^2.4.6",

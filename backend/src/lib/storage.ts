@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import type { Config } from '../config.js';
 
 export interface Storage {
@@ -20,10 +21,43 @@ const EXT: Record<string, string> = {
 const TYPE_BY_EXT = Object.fromEntries(Object.entries(EXT).map(([t, e]) => [e, t]));
 export const ALLOWED_TYPES = Object.keys(EXT);
 
-/** Supabase Storage when configured; local disk for development. Private files live in a separate non-public bucket/folder. */
+/** S3 object key prefixes: photos are public through the bucket policy on media/*, documents stay private. */
+export const S3_MEDIA = 'media/', S3_PRIVATE = 'private/';
+export const s3PublicBase = (bucket: string, region: string) => `https://${bucket}.s3.${region}.amazonaws.com/`;
+export function s3ClientOf(cfg: Pick<Config, 'AWS_REGION' | 'AWS_ACCESS_KEY_ID' | 'AWS_SECRET_ACCESS_KEY'>) {
+  return new S3Client({
+    region: cfg.AWS_REGION,
+    // keys from the environment; without them the SDK's default chain is used (for example an EC2 role)
+    ...(cfg.AWS_ACCESS_KEY_ID && cfg.AWS_SECRET_ACCESS_KEY ? { credentials: { accessKeyId: cfg.AWS_ACCESS_KEY_ID, secretAccessKey: cfg.AWS_SECRET_ACCESS_KEY } } : {}),
+  });
+}
+
+/** Amazon S3 when S3_BUCKET is set, else Supabase Storage when configured, else local disk for development. Private files never get a public URL. */
 export function createStorage(cfg: Config, uploadDir = path.resolve('uploads'), privateDir = path.resolve('private-uploads')): Storage {
   const safeName = (ct: string) => `${crypto.randomUUID()}.${EXT[ct] ?? 'bin'}`; // never trust client filenames
   const safeFolder = (f: string) => f.replace(/[^a-zA-Z0-9_/-]/g, '').replace(/\.\./g, '');
+  if (cfg.S3_BUCKET) {
+    const s3 = s3ClientOf(cfg), Bucket = cfg.S3_BUCKET, base = s3PublicBase(Bucket, cfg.AWS_REGION);
+    const privateKey = (key: string) => `${S3_PRIVATE}${safeFolder(path.posix.dirname(key))}/${path.posix.basename(key)}`;
+    return {
+      async upload(folder, _f, data, contentType) {
+        const key = `${S3_MEDIA}${safeFolder(folder)}/${safeName(contentType)}`;
+        await s3.send(new PutObjectCommand({ Bucket, Key: key, Body: data, ContentType: contentType, CacheControl: 'public, max-age=31536000, immutable' }));
+        return base + key;
+      },
+      async putPrivate(folder, data, contentType) {
+        const key = `${safeFolder(folder)}/${safeName(contentType)}`; // what the database keeps; stored under private/
+        await s3.send(new PutObjectCommand({ Bucket, Key: privateKey(key), Body: data, ContentType: contentType }));
+        return key;
+      },
+      async getPrivate(key) {
+        const r = await s3.send(new GetObjectCommand({ Bucket, Key: privateKey(key) }));
+        const data = Buffer.from(await r.Body!.transformToByteArray());
+        return { data, contentType: r.ContentType || TYPE_BY_EXT[key.split('.').pop() ?? ''] || 'application/octet-stream' };
+      },
+      async deletePrivate(key) { await s3.send(new DeleteObjectCommand({ Bucket, Key: privateKey(key) })); },
+    };
+  }
   if (cfg.SUPABASE_URL && cfg.SUPABASE_SERVICE_ROLE_KEY) {
     const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
     return {

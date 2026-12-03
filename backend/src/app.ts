@@ -91,8 +91,8 @@ export function createApp(ctx: Ctx) {
   app.use('/api/admin', adminExtraRoutes(ctx));
   app.use('/api', bookingRoutes(ctx));
 
-  if (!ctx.cfg.SUPABASE_URL) {
-    // Local development storage only. Production uses Supabase Storage public URLs.
+  if (!ctx.cfg.SUPABASE_URL && !ctx.cfg.S3_BUCKET) {
+    // Local development storage only. Production uses S3 (or Supabase Storage) public URLs.
     app.use('/uploads', express.static(path.resolve('uploads'), { setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff') }));
   }
   // The built website (frontend/dist) on every path that is not the API: one address for the site and the API.

@@ -21,8 +21,8 @@ import type { Ctx } from '../src/types.js';
 
 if (process.env.NODE_ENV === 'production') throw new Error('dev-local must not run in production');
 process.env.JWT_SECRET ??= 'dev-only-secret-dev-only-secret-dev-only-secret';
-// This entry point is fully local (embedded database + local file storage), so ignore any Supabase settings in .env.
-const cfg = { ...loadConfig(), SUPABASE_URL: '', SUPABASE_SERVICE_ROLE_KEY: '' };
+// This entry point is fully local (embedded database + local file storage), so ignore any Supabase / S3 settings in .env.
+const cfg = { ...loadConfig(), SUPABASE_URL: '', SUPABASE_SERVICE_ROLE_KEY: '', S3_BUCKET: '' };
 const pg = new PGlite(process.env.PGLITE_DIR ?? './.pglite', { extensions: { btree_gist }, parsers: { [types.NUMERIC]: (v: string) => parseFloat(v), [types.INT8]: (v: string) => parseInt(v, 10) } });
 const wrap = (x: any) => ({ async query(text: string, params?: unknown[]) { const r = await x.query(text, params); return { rows: r.rows as any[], rowCount: r.affectedRows ?? r.rows.length }; } });
 const db = { ...wrap(pg), tx: (fn: any) => pg.transaction((t) => fn(wrap(t))), exec: async (s: string) => { await pg.exec(s); }, close: () => pg.close() } as Db;

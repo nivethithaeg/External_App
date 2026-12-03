@@ -17,6 +17,11 @@ const schema = z.object({
   SUPABASE_SERVICE_ROLE_KEY: z.string().default(''),
   SUPABASE_BUCKET: z.string().default('turf-media'),
   SUPABASE_PRIVATE_BUCKET: z.string().default('turf-private'),
+  // Amazon S3 (used instead of Supabase Storage when S3_BUCKET is set): photos under media/ (public by bucket policy), documents under private/
+  S3_BUCKET: z.string().default(''),
+  AWS_REGION: z.string().default('ap-south-1'),
+  AWS_ACCESS_KEY_ID: z.string().default(''),
+  AWS_SECRET_ACCESS_KEY: z.string().default(''),
   REQUIRE_PHONE_VERIFICATION: z.string().default('false'),
   // A playing area needs a geo-tagged photo (GPS position inside the photo) before its venue can be sent for approval, and the photo must be taken within this distance of the venue.
   REQUIRE_AREA_GEOTAG: z.string().default('false'),
