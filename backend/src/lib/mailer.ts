@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
 import type { Config } from '../config.js';
 
 import { renderEmail, type EmailBrand } from './emailTemplate.js';
@@ -23,9 +24,26 @@ export function createMailer(cfg: Config): Mailer {
       },
     };
   }
+  // Amazon SES with AWS keys: send through the SES HTTPS API (port 443). Hosts such as Railway's trial and Hobby plans block outbound
+  // SMTP ports, where an SMTP connection only hangs; the API works everywhere. The SMTP settings still name the sender and the region.
+  const ses = cfg.SMTP_HOST.match(/^email-smtp\.([a-z0-9-]+)\.amazonaws\.com$/);
+  if (ses && cfg.AWS_ACCESS_KEY_ID && cfg.AWS_SECRET_ACCESS_KEY) {
+    const client = new SESv2Client({ region: ses[1], credentials: { accessKeyId: cfg.AWS_ACCESS_KEY_ID, secretAccessKey: cfg.AWS_SECRET_ACCESS_KEY } });
+    return {
+      appUrl, brand,
+      async send(to, subject, html) {
+        try {
+          await client.send(new SendEmailCommand({ FromEmailAddress: cfg.SMTP_FROM, Destination: { ToAddresses: [to] },
+            Content: { Simple: { Subject: { Data: subject, Charset: 'UTF-8' }, Body: { Html: { Data: html, Charset: 'UTF-8' } } } } }), { abortSignal: AbortSignal.timeout(15000) });
+        } catch (e) { console.error('[mailer] failed to send', subject, e); }
+      },
+    };
+  }
   const t = nodemailer.createTransport({
     host: cfg.SMTP_HOST, port: cfg.SMTP_PORT, secure: cfg.SMTP_PORT === 465,
     auth: cfg.SMTP_USER ? { user: cfg.SMTP_USER, pass: cfg.SMTP_PASS } : undefined,
+    // give up quickly when the port is blocked or the server does not answer, so the request that sends the mail is not held up
+    connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 20000,
   });
   return {
     appUrl, brand,
