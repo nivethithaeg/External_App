@@ -466,6 +466,7 @@ async function processRefund(ctx: Ctx, refundId: string, razorpayPaymentId: stri
     const g = await ctx.gateway.refund(razorpayPaymentId, Number(refund.amount), { booking_id: refund.booking_id });
     const upd = await ctx.db.query(`UPDATE refunds SET status='processed', razorpay_refund_id=$2, processed_at=$3 WHERE id=$1 RETURNING *`, [refundId, g.id, ctx.now().toISOString()]);
     await ctx.db.query(`UPDATE payments SET status=$2 WHERE id=$1`, [payRowId, refundedAfter >= payTotal - 0.001 ? 'refunded' : 'partially_refunded']);
+    await ctx.db.query(`UPDATE bookings SET sync_updated_at=now() WHERE id=$1`, [refund.booking_id]); // JusGo's booking feed sends it again, now refunded
     await tellAboutRefund(ctx, refundId, true);
     return upd.rows[0];
   } catch (e) {

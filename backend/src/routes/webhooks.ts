@@ -53,7 +53,8 @@ export function webhookRoutes(ctx: Ctx) {
         if (po?.id) await settlePayout(ctx, po.id, event.event === 'payout.processed' ? { ok: true, utr: po.utr ?? null } : { ok: false, reason: po.failure_reason || po.status_details?.description || event.event.replace('payout.', '') });
       } else if (event.event === 'refund.processed') {
         const rf = event.payload?.refund?.entity;
-        if (rf?.id) await ctx.db.query(`UPDATE refunds SET status='processed', processed_at=COALESCE(processed_at, now()) WHERE razorpay_refund_id=$1`, [rf.id]);
+        if (rf?.id) await ctx.db.query(`WITH r AS (UPDATE refunds SET status='processed', processed_at=COALESCE(processed_at, now()) WHERE razorpay_refund_id=$1 RETURNING booking_id)
+          UPDATE bookings SET sync_updated_at=now() WHERE id IN (SELECT booking_id FROM r)`, [rf.id]); // JusGo's booking feed sends it again, now refunded
       }
     } catch (e) {
       await ctx.db.query('DELETE FROM webhook_events WHERE event_id=$1', [eventId]); // allow Razorpay to retry

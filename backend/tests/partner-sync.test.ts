@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { createAdmin, createApprovedVenue, ist, setup, type TestEnv } from './helpers.js';
+import { createAdmin, createApprovedVenue, ist, pay, registerUser, setup, startBooking, type TestEnv } from './helpers.js';
 import { walkIn } from './walkin.js';
 
 const dayAhead = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
@@ -32,7 +32,20 @@ describe('JusGo booking feed and venues (Partner API "Booking feed" and "Your ow
     expect(body.bookings.find((x: any) => x.id === bk.bookingId)).toEqual({
       id: bk.bookingId, playingAreaId: f.area.id, venueId: f.venue.id, start: new Date(ist(day, '10:00')).toISOString(), end: new Date(ist(day, '11:00')).toISOString(),
       status: 'CONFIRMED', updatedAt: expect.any(String), customerName: 'Ravi Kumar', customerMobile: '+919876543210', totalPrice: 800, currency: 'INR',
+      description: expect.stringMatching(/^Walk-in booking PX-\w+ · Total ₹800 · Paid at the venue ₹800$/), paymentDetails: { status: 'PAID', method: 'CASH', amountPaid: 800 },
     });
+  });
+
+  it('an online booking with a coupon: the description shows the price, the coupon and what was paid online, and paymentDetails the payment', async () => {
+    const { f, as } = await ownerWithKey();
+    await request(env.app).post('/api/owner/coupons').set(f.owner.auth).send({ code: 'PLAY10', venueId: f.venue.id, discountType: 'percent', value: 10, validTo: new Date(Date.now() + 86400000 * 5).toISOString() }).expect(201);
+    const c = await registerUser(env, 'customer');
+    const r = await startBooking(env, c, f, ist(dayAhead(4), '10:00'), 60, 'PLAY10');
+    expect((await pay(env, c, r.booking.body.bookingId, r.booking.body.order.id, 'pay_TEST123')).status).toBe(200);
+    const got = (await feed(as).expect(200)).body.bookings.find((x: any) => x.id === r.booking.body.bookingId);
+    expect(got.totalPrice).toBe(720);
+    expect(got.description).toMatch(/^Booked on PlaynX PX-\w+ · Price ₹800 · Coupon PLAY10 -₹80 · Total ₹720 · Paid online ₹720$/);
+    expect(got.paymentDetails).toMatchObject({ status: 'PAID', amountPaid: 720, transactionId: 'pay_TEST123', paidAt: expect.any(String) });
   });
 
   it('plain blocked times are not sent; a paid venue event is, as a confirmed booking', async () => {

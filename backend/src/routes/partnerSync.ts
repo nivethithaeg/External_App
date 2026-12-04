@@ -49,6 +49,54 @@ export function ownerSyncKeyRoutes(ctx: Ctx) {
 }
 
 /** The partner side, mounted at /api/playnx. */
+/*
+ * What a booking cost and how it was paid, for JusGo's booking feed (JusGo shows both to the venue owner on the booking):
+ * description, a one-line breakdown (price, discounts, total, paid online, paid and due at the venue, refunded), and paymentDetails
+ * ({ status, method, amountPaid, transactionId, paidAt } as JusGo's Partner API lists them).
+ */
+const rupees = (n: number) => `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const r2 = (n: number) => Math.round(n * 100) / 100;
+function moneyOf(b: any) {
+  const total = Number(b.total ?? 0), venueDisc = Number(b.payment_discount ?? 0), wallet = Number(b.wallet_amount ?? 0);
+  const offline = b.source === 'offline';
+  const onlinePart = offline ? 0 : b.advance_amount != null ? Number(b.advance_amount) : total; // what was paid on PlaynX (card/UPI plus wallet)
+  const paid = offline ? Number(b.amount_paid ?? 0) : b.advance_amount != null ? Number(b.amount_paid ?? b.advance_amount) : total;
+  const refunded = offline ? Number(b.refund_amount ?? 0) : Number(b.refunded_online ?? 0);
+  return { total, venueDisc, wallet, offline, onlinePart, paid, atVenue: r2(Math.max(0, paid - onlinePart)), due: r2(Math.max(0, total - venueDisc - paid)), refunded };
+}
+export function moneyDescription(b: any): string {
+  const m = moneyOf(b); const parts: string[] = [`${m.offline ? 'Walk-in booking' : 'Booked on PlaynX'} ${b.reference}`];
+  const subtotal = Number(b.subtotal ?? m.total), venueOff = Number(b.venue_discount ?? 0), coupon = r2(Number(b.discount ?? 0) - venueOff);
+  if (venueOff > 0 || coupon > 0 || m.venueDisc > 0) parts.push(`Price ${rupees(subtotal)}`);
+  if (venueOff > 0) parts.push(`Venue discount -${rupees(venueOff)}`);
+  if (coupon > 0) parts.push(`Coupon${b.coupon_code ? ` ${b.coupon_code}` : ''} -${rupees(coupon)}`);
+  if (m.venueDisc > 0) parts.push(`Discount at the venue -${rupees(m.venueDisc)}`);
+  parts.push(`Total ${rupees(r2(m.total - m.venueDisc))}`);
+  if (!m.offline && m.onlinePart > 0) {
+    const card = r2(m.onlinePart - m.wallet);
+    if (card > 0) parts.push(`Paid online ${rupees(card)}${b.advance_amount != null ? ' (advance)' : ''}`);
+    if (m.wallet > 0) parts.push(`Paid from PlaynX wallet ${rupees(m.wallet)}`);
+  }
+  if (m.atVenue > 0) parts.push(`Paid at the venue ${rupees(m.atVenue)}`);
+  if (m.due > 0 && b.status !== 'cancelled') parts.push(`To pay at the venue ${rupees(m.due)}`);
+  if (m.refunded > 0) parts.push(`Refunded ${rupees(m.refunded)}`);
+  return parts.join(' · ').slice(0, 1000);
+}
+const ONLINE_METHOD: Record<string, string> = { upi: 'UPI', card: 'CARD', netbanking: 'NET_BANKING', wallet: 'WALLET', emi: 'CARD', paylater: 'OTHER' };
+const VENUE_METHOD: Record<string, string> = { cash: 'CASH', upi: 'UPI', card: 'CARD', online: 'OTHER', offline: 'OTHER' };
+export function paymentDetailsOf(b: any) {
+  const m = moneyOf(b);
+  const status = m.refunded > 0 ? 'REFUNDED'
+    : m.paid <= 0 ? (m.total - m.venueDisc <= 0 ? 'PAID' : 'PENDING')
+    : m.due > 0.005 ? 'PARTIALLY_PAID' : 'PAID';
+  const method = m.offline ? VENUE_METHOD[String(b.payment_method)] : b.online_method ? ONLINE_METHOD[String(b.online_method)] ?? 'OTHER' : m.wallet > 0 ? 'WALLET' : undefined;
+  return {
+    status, ...(method && m.paid > 0 ? { method } : {}), amountPaid: r2(m.paid),
+    ...(b.razorpay_payment_id ? { transactionId: String(b.razorpay_payment_id).slice(0, 100) } : {}),
+    ...(b.paid_at ? { paidAt: new Date(b.paid_at).toISOString() } : {}),
+  };
+}
+
 export function partnerSyncRoutes(ctx: Ctx) {
   const r = Router();
   /** Whether changes made in JusGo are reaching PlaynX: no keys or customer data, just times and the last error, for checking the setup. */
@@ -107,8 +155,15 @@ export function partnerSyncRoutes(ctx: Ctx) {
     const scope = `(CASE WHEN $1::uuid IS NULL THEN v.status = 'approved' ELSE v.owner_id = $1::uuid END) AND ($5::uuid IS NULL OR v.id = $5::uuid)`;
     const { rows } = await ctx.db.query(
       `SELECT b.id, v.id AS venue_id, a.id AS area_id, lower(b.during) AS starts_at, upper(b.during) AS ends_at, b.status, b.event_kind, b.deleted_at, b.sync_updated_at,
-              COALESCE(u.full_name, b.walkin_name) AS customer_name, COALESCE(u.phone, b.walkin_phone) AS customer_mobile, b.total::float8 AS total
+              COALESCE(u.full_name, b.walkin_name) AS customer_name, COALESCE(u.phone, b.walkin_phone) AS customer_mobile, b.total::float8 AS total,
+              b.reference, b.source, b.subtotal::float8 AS subtotal, COALESCE(b.venue_discount,0)::float8 AS venue_discount, COALESCE(b.discount,0)::float8 AS discount,
+              COALESCE(b.payment_discount,0)::float8 AS payment_discount, COALESCE(b.wallet_amount,0)::float8 AS wallet_amount, b.advance_amount::float8 AS advance_amount,
+              b.amount_paid::float8 AS amount_paid, b.payment_method, COALESCE(b.refund_amount,0)::float8 AS refund_amount, c.code AS coupon_code,
+              p.razorpay_payment_id, p.method AS online_method, p.paid_at,
+              COALESCE((SELECT sum(rf.amount) FROM refunds rf WHERE rf.booking_id=b.id AND rf.status='processed'),0)::float8 AS refunded_online
          FROM bookings b JOIN venues v ON v.id=b.venue_id JOIN playing_areas a ON a.id=b.area_id LEFT JOIN users u ON u.id=b.customer_id
+         LEFT JOIN coupons c ON c.id=b.coupon_id
+         LEFT JOIN LATERAL (SELECT razorpay_payment_id, method, paid_at FROM payments WHERE booking_id=b.id AND status IN ('captured','refunded') ORDER BY paid_at DESC NULLS LAST, created_at DESC LIMIT 1) p ON true
         WHERE ${scope} AND upper(b.during) > $2::timestamptz AND lower(b.during) < $3::timestamptz
           AND (b.status IN ('confirmed','completed','no_show','cancelled') OR (b.status = 'blocked' AND b.event_kind IS NOT NULL))
           AND ($4::timestamptz IS NULL OR b.sync_updated_at >= $4::timestamptz)
@@ -125,7 +180,8 @@ export function partnerSyncRoutes(ctx: Ctx) {
         id: b.id, playingAreaId: b.area_id, venueId: b.venue_id, start: iso(b.starts_at), end: iso(b.ends_at),
         status: b.deleted_at ? 'CANCELLED' : STATUS[b.status], updatedAt: iso(b.sync_updated_at),
         // the owner's own customers, sent only with the owner's key: JusGo shows them to that same venue owner
-        ...(keyed ? { customerName: b.customer_name ?? undefined, customerMobile: b.customer_mobile ?? undefined, totalPrice: b.total, currency: 'INR' } : {}),
+        ...(keyed ? { customerName: b.customer_name ?? undefined, customerMobile: b.customer_mobile ?? undefined, totalPrice: b.total, currency: 'INR',
+          description: moneyDescription(b), paymentDetails: paymentDetailsOf(b) } : {}),
       })),
       ...removed.map((x: any) => ({ id: x.id, playingAreaId: x.area_id, venueId: x.venue_id, start: iso(x.starts_at), end: iso(x.ends_at), status: 'CANCELLED', updatedAt: iso(x.removed_at) })),
     ].sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
