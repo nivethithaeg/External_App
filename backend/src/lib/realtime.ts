@@ -6,8 +6,10 @@ import type { Config } from '../config.js';
 export interface Realtime {
   toVenue(venueId: string, event: string, payload: unknown): void;
   toUser(userId: string, event: string, payload: unknown): void;
+  /** Tell every open page that data changed somewhere, so what is on screen is read again (no reload needed). */
+  changed?(): void;
 }
-export const noopRealtime: Realtime = { toVenue() {}, toUser() {} };
+export const noopRealtime: Realtime = { toVenue() {}, toUser() {}, changed() {} };
 
 export function attachRealtime(http: HttpServer, cfg: Config): Realtime {
   const io = new Server(http, { cors: { origin: cfg.CORS_ORIGINS.split(','), credentials: true } });
@@ -24,7 +26,11 @@ export function attachRealtime(http: HttpServer, cfg: Config): Realtime {
     socket.on('venue:watch', (id: unknown) => { if (typeof id === 'string' && id.length < 64) socket.join(`venue:${id}`); });
     socket.on('venue:unwatch', (id: unknown) => { if (typeof id === 'string') socket.leave(`venue:${id}`); });
   });
+  // many writes close together (a bulk edit, a sync run) go out as one signal, at most every 1.5 s
+  let pending: NodeJS.Timeout | null = null;
+  const changed = () => { if (!pending) pending = setTimeout(() => { pending = null; io.emit('data:changed'); }, 1500); };
   return {
+    changed,
     toVenue: (id, ev, p) => void io.to(`venue:${id}`).emit(ev, p),
     toUser: (id, ev, p) => void io.to(`user:${id}`).emit(ev, p),
   };

@@ -42,6 +42,12 @@ export function createApp(ctx: Ctx) {
   const strict = rateLimit({ windowMs: 15 * 60_000, limit: test ? 100000 : 30, standardHeaders: 'draft-7', legacyHeaders: false,
     message: { error: { code: 'rate_limited', message: 'Too many attempts. Please try again later.' } } });
 
+  // Live pages: after any request that changed something (not a read, not a sign-in), open pages are told to read their data again.
+  app.use('/api', (req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && !req.path.startsWith('/auth/') && req.path !== '/client-errors')
+      res.on('finish', () => { if (res.statusCode < 400) ctx.realtime.changed?.(); });
+    next();
+  });
   // Webhooks need the raw body for HMAC verification, so they are mounted before express.json().
   app.use('/api/webhooks', express.raw({ type: 'application/json', limit: '1mb' }), webhookRoutes(ctx));
 

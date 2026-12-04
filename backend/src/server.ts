@@ -24,7 +24,7 @@ if (!cfg.DATABASE_URL) throw new Error('DATABASE_URL is required');
 const db = createPgDb(cfg.DATABASE_URL, cfg.DATABASE_SSL === 'true');
 
 const realtime = { current: noopRealtime };
-const proxyRealtime = { toVenue: (...a: [string, string, unknown]) => realtime.current.toVenue(...a), toUser: (...a: [string, string, unknown]) => realtime.current.toUser(...a) };
+const proxyRealtime = { toVenue: (...a: [string, string, unknown]) => realtime.current.toVenue(...a), toUser: (...a: [string, string, unknown]) => realtime.current.toUser(...a), changed: () => realtime.current.changed?.() };
 const mailer = createMailer(cfg);
 const ctx: Ctx = {
   db, cfg, google: createGoogleVerifier(cfg), mailer, sms: createSms(cfg), gateway: createRazorpayGateway(cfg), storage: withFileEncryption(createStorage(cfg), cfg.DATA_ENCRYPTION_KEY || cfg.JWT_SECRET, [cfg.JWT_SECRET]), jusgo: createJusgoClient(cfg),

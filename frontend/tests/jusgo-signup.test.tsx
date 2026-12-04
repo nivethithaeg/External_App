@@ -21,7 +21,7 @@ vi.mock('../src/lib/api', async (orig) => {
   return { ...real, get: vi.fn(async () => ({})), post: vi.fn(async () => ({})),
     api: { get: vi.fn((url: string, cfg: any) => respond('get', url, undefined, cfg)), post: vi.fn((url: string, body: any, cfg: any) => respond('post', url, body, cfg)) } };
 });
-vi.mock('../src/lib/socket', () => ({ useVenueRealtime: () => {}, useNotificationSocket: () => {}, getSocket: () => ({}) }));
+vi.mock('../src/lib/socket', () => ({ useVenueRealtime: () => {}, useNotificationSocket: () => {}, useLiveData: () => {}, getSocket: () => ({}) }));
 
 import { AuthProvider } from '../src/lib/auth';
 import { ToastProvider } from '../src/lib/toast';

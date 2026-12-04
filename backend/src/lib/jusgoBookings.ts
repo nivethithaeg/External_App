@@ -64,6 +64,7 @@ export async function applyJusgoChange(ctx: Ctx, c: JusgoChange): Promise<ApplyR
     if (isUuid(areaId)) { await replaceCourtBlocks(ctx, areaId, String(c.playingAreaId ?? areaId), c.newValues ?? {}); out = 'updated'; }
   }
   await ctx.db.query('INSERT INTO jusgo_webhook_deliveries (delivery_id, event) VALUES ($1,$2) ON CONFLICT DO NOTHING', [c.eventId, c.type]);
+  if (out === 'updated' || out === 'blocked' || out === 'moved' || out === 'freed') ctx.realtime.changed?.(); // a venue, court, price or booking changed on JusGo: open pages show it
   return out;
 }
 
@@ -149,6 +150,7 @@ export async function reconcileJusgoAvailability(ctx: Ctx, days = 30): Promise<n
   let added = 0;
   try {
     const now = ctx.now(); const from = new Date(now.getTime() - 3600_000).toISOString(); const to = new Date(now.getTime() + days * 86400_000).toISOString();
+    try { await extendJusgoWeeklyBlocks(ctx); } catch (e) { console.error('[jusgo] weekly blocks not extended', e); }
     const { venues } = await ctx.jusgo.venues();
     try { await applyJusgoCatalog(ctx, venues ?? []); } catch (e) { console.error('[jusgo] details update failed', e); } // details first, so a court switched on/off is right
     for (const v of venues ?? []) for (const court of v.playingAreas ?? []) {
@@ -177,7 +179,8 @@ export async function reconcileJusgoAvailability(ctx: Ctx, days = 30): Promise<n
 /*
  * Blocked times set in JusGo (playing_area.updated with "blocks" and/or "weekly_blocks"). Each change carries the whole list: it replaces what
  * came before. A one-date block becomes one PlaynX block; a weekly block becomes one PlaynX block per matching day from today for WEEKLY_DAYS
- * days (the minute check of busy times covers later days as they come near). A block gone from the list opens its time again.
+ * days, made again every day from the kept list (extendJusgoWeeklyBlocks), so a block with no end date never runs out. A block gone from
+ * the list opens its time again; a block already over is left as it was.
  */
 const WEEKLY_DAYS = 60;
 export async function replaceCourtBlocks(ctx: Ctx, areaId: string, courtKey: string, nv: Record<string, any>) {
@@ -201,12 +204,32 @@ export async function replaceCourtBlocks(ctx: Ctx, areaId: string, courtKey: str
       }
     }
   }
+  if (replaceWeekly) { // kept, so the blocks can be made again further ahead every day (extendJusgoWeeklyBlocks)
+    if (nv.weekly_blocks.length) await ctx.db.query(`INSERT INTO jusgo_weekly_blocks (area_id, court_key, weekly_blocks, extended_on) VALUES ($1,$2,$3,$4::date)
+        ON CONFLICT (area_id) DO UPDATE SET court_key=EXCLUDED.court_key, weekly_blocks=EXCLUDED.weekly_blocks, extended_on=EXCLUDED.extended_on, updated_at=now()`,
+      [areaId, courtKey, JSON.stringify(nv.weekly_blocks), ctx.now().toLocaleDateString('en-CA', { timeZone: tz })]);
+    else await ctx.db.query('DELETE FROM jusgo_weekly_blocks WHERE area_id=$1', [areaId]);
+  }
   const prefixes = [...(replaceOnce ? [`blk:${courtKey}:%`] : []), ...(replaceWeekly ? [`wblk:${courtKey}:%`] : [])];
-  const have = (await ctx.db.query(`SELECT jusgo_booking_id AS id FROM jusgo_slot_blocks WHERE jusgo_booking_id LIKE ANY($1)`, [prefixes])).rows.map((r: any) => r.id as string);
+  // only blocks still to come: one already over stays as it was
+  const have = (await ctx.db.query(`SELECT j.jusgo_booking_id AS id FROM jusgo_slot_blocks j JOIN bookings b ON b.id=j.booking_id
+      WHERE j.jusgo_booking_id LIKE ANY($1) AND upper(b.during) > $2`, [prefixes, ctx.now()])).rows.map((r: any) => r.id as string);
   for (const id of have) if (!want.has(id)) await removeBlock(ctx, id);
   for (const [id, b] of want) {
     const r = await holdSlot(ctx, id, areaId, b.start, b.end, undefined);
     if (r === 'blocked' && b.reason) await ctx.db.query(`UPDATE bookings SET notes=$2 FROM jusgo_slot_blocks j WHERE j.jusgo_booking_id=$1 AND bookings.id=j.booking_id`, [id, `Blocked in JusGo: ${String(b.reason).slice(0, 150)}`]);
     else if (r === 'blocked') await ctx.db.query(`UPDATE bookings SET notes='Blocked in JusGo' FROM jusgo_slot_blocks j WHERE j.jusgo_booking_id=$1 AND bookings.id=j.booking_id`, [id]);
   }
+}
+
+/**
+ * Once a day for each court, the weekly blocks JusGo last sent are made again from today, so they keep reaching WEEKLY_DAYS days ahead
+ * (JusGo sends the list only when it changes, and its busy times do not show blocks). Returns how many courts were extended.
+ */
+export async function extendJusgoWeeklyBlocks(ctx: Ctx): Promise<number> {
+  const rows = (await ctx.db.query(`SELECT w.area_id, w.court_key, w.weekly_blocks FROM jusgo_weekly_blocks w
+      JOIN playing_areas a ON a.id=w.area_id JOIN venues v ON v.id=a.venue_id
+      WHERE w.extended_on < ($1::timestamptz AT TIME ZONE COALESCE(v.timezone, 'Asia/Kolkata'))::date`, [ctx.now()])).rows;
+  for (const r of rows) await replaceCourtBlocks(ctx, r.area_id, r.court_key, { weekly_blocks: r.weekly_blocks });
+  return rows.length;
 }

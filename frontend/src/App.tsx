@@ -19,6 +19,7 @@ import { AboutPage, CancellationPage, ContactPage, CookiePage, HelpPage, OwnerAg
 import { Loading } from './components/ui';
 import { ConnectedToJusGo, JusgoLockedPopup } from './components/JusgoNotices';
 import { useAuth } from './lib/auth';
+import { useLiveData } from './lib/socket';
 
 const OwnerVenuesPage = lazy(() => import('./pages/owner/VenueEditor').then((m) => ({ default: m.OwnerVenuesPage })));
 const VenueEditorPage = lazy(() => import('./pages/owner/VenueEditor').then((m) => ({ default: m.VenueEditorPage })));
@@ -47,6 +48,8 @@ function NotFound() {
 }
 
 export default function App() {
+  const { user: liveUser } = useAuth();
+  useLiveData(liveUser?.id ?? null); // whatever changes on the server shows on open pages without a reload
   const loc = useLocation();
   const nav = useNavigationType();
   // A new page opens at its top (back/forward keep the browser's own position); same-page links like #section are left alone.

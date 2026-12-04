@@ -8,7 +8,7 @@ vi.mock('../src/lib/api', async (orig) => {
   const real: any = await orig();
   return { ...real, get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), del: vi.fn(), uploadAvatar: vi.fn() };
 });
-vi.mock('../src/lib/socket', () => ({ useVenueRealtime: () => {}, useNotificationSocket: () => {}, getSocket: () => ({}) }));
+vi.mock('../src/lib/socket', () => ({ useVenueRealtime: () => {}, useNotificationSocket: () => {}, useLiveData: () => {}, getSocket: () => ({}) }));
 vi.mock('../src/lib/razorpay', () => ({ openCheckout: vi.fn(), isPaymentNotCompleted: () => false }));
 vi.mock('../src/components/GoogleSignIn', () => ({ GoogleSignIn: () => null }));
 
