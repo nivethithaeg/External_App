@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createAdmin, createApprovedVenue, ist, setup, type TestEnv } from './helpers.js';
-import { pollJusgoChanges, reconcileJusgoAvailability } from '../src/lib/jusgoBookings.js';
+import { extendJusgoWeeklyBlocks, pollJusgoChanges, reconcileJusgoAvailability } from '../src/lib/jusgoBookings.js';
 
 const dayAhead = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 let env: TestEnv; let n = 0;
@@ -220,6 +220,32 @@ describe('JusGo -> PlaynX: a booking on JusGo closes the slot here', () => {
     env.jusgo.pending.push(area({ weekly_blocks: [] }));
     await pollJusgoChanges(env.ctx);
     expect(at(await slotsOf(f, day), day, '06:00').available).toBe(true);
+  });
+
+  it('a weekly block with no end date keeps reaching 60 days ahead as the days go by', async () => {
+    const admin = await createAdmin(env); const f: any = await createApprovedVenue(env, admin);
+    const area = (fields: Record<string, unknown>) => ({ ...change('playing_area.updated', f, null), entityType: 'playing_area', changedFields: Object.keys(fields), newValues: fields });
+    env.jusgo.pending.push(area({ weekly_blocks: [{ id: 'w-9', days_of_week: [0, 1, 2, 3, 4, 5, 6], start_time: '19:00:00', end_time: '20:00:00', valid_from: null, valid_until: null, reason: 'Academic event' }] }));
+    await pollJusgoChanges(env.ctx);
+    const blocks = async () => (await env.db.query(`SELECT count(*)::int AS n, max(lower(b.during)) AS last, min(lower(b.during)) AS first
+        FROM jusgo_slot_blocks j JOIN bookings b ON b.id=j.booking_id WHERE b.area_id=$1 AND j.jusgo_booking_id LIKE 'wblk:%w-9:%'`, [f.area.id])).rows[0];
+    const before = await blocks();
+    expect(await extendJusgoWeeklyBlocks(env.ctx)).toBe(0); // already made today
+    try {
+      env.clock.offsetMs += 10 * 86400_000; // ten days later
+      expect(await extendJusgoWeeklyBlocks(env.ctx)).toBe(1);
+      const after = await blocks();
+      expect(new Date(after.last).getTime() - new Date(before.last).getTime()).toBe(10 * 86400_000); // reaches ten days further
+      expect(new Date(after.first).getTime()).toBe(new Date(before.first).getTime()); // the days gone by keep their blocks
+      expect(await extendJusgoWeeklyBlocks(env.ctx)).toBe(0); // once a day
+      // removed in JusGo: nothing more is made, and the blocks still to come go
+      env.jusgo.pending.push(area({ weekly_blocks: [] }));
+      await pollJusgoChanges(env.ctx);
+      expect((await env.db.query('SELECT 1 FROM jusgo_weekly_blocks WHERE area_id=$1', [f.area.id])).rowCount).toBe(0);
+      const left = (await env.db.query(`SELECT count(*)::int AS n FROM jusgo_slot_blocks j JOIN bookings b ON b.id=j.booking_id
+          WHERE b.area_id=$1 AND j.jusgo_booking_id LIKE 'wblk:%w-9:%' AND upper(b.during) > $2`, [f.area.id, env.ctx.now()])).rows[0].n;
+      expect(left).toBe(0);
+    } finally { env.clock.offsetMs -= 10 * 86400_000; }
   });
 
   it('a venue change made in JusGo also arrives by the signed webhook', async () => {
