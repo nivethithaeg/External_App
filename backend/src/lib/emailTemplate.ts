@@ -103,7 +103,7 @@ export function renderEmail(e: EmailInput): string {
   const details = e.details?.length ? `
   <tr><td style="padding:18px 40px 0">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${SOFT};border-radius:20px">
-      ${e.detailsTitle ? `<tr><td align="center" style="padding:18px 18px 0;font:700 17px ${FONT};color:${NAVY}">${esc(e.detailsTitle)}</td></tr>` : ''}
+      <tr><td align="center" style="padding:18px 18px 0;font:700 17px ${FONT};color:${NAVY}">${esc(e.detailsTitle ?? 'Booking Details')}</td></tr>
       <tr><td style="padding:20px 10px">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
           ${e.details.map(([k, v], i) => { const icon = detailIcon(k); return `<td align="center" valign="top" width="${Math.floor(100 / e.details!.length)}%" style="padding:2px 10px;${i ? `border-left:1px solid ${LINE};` : ''}">
@@ -154,7 +154,7 @@ export function renderEmail(e: EmailInput): string {
     <div style="font:400 16px ${FONT};color:${MUTED};padding-top:10px">${esc(sub)}</div>
   </td></tr>
 
-  <tr><td align="center" style="padding:20px 30px 0;font:400 17px ${FONT};color:${INK}">Hi ${esc(e.name?.trim() ? e.name.trim().split(/\s+/)[0] : 'there')} &#128075;,</td></tr>
+  <tr><td align="center" style="padding:20px 30px 0;font:400 17px ${FONT};color:${INK}">Hi ${esc(e.name?.trim() ? e.name.trim().split(/\s+/)[0] : 'there')} 👋,</td></tr>
   <tr><td align="center" style="padding:6px 40px 4px;font:400 16px/1.6 ${FONT};color:${INK};text-align:center">
     ${esc(opening).replace(/\n/g, '<br>')}${e.type === 'booking_confirmed' ? ` <b style="color:${PURPLE}">Enjoy your game!</b>` : ''}
     ${e.html ?? ''}

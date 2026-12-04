@@ -13,7 +13,7 @@ import { normalizePhone, phoneCandidates, INDIAN_MOBILE } from '../lib/phone.js'
 import { openSecret, sealSecret } from '../lib/totp.js';
 import { JusgoError, jusgoSignatureValid, type JusgoProfile } from '../lib/jusgo.js';
 import { publicUser } from './auth.js';
-import { applyJusgoChange, changeFromWebhook } from '../lib/jusgoBookings.js';
+import { logJusgoChange, applyJusgoChange, changeFromWebhook } from '../lib/jusgoBookings.js';
 import { BUSINESS_TYPES, EDITABLE } from './ownerApplication.js';
 
 /*
@@ -110,6 +110,7 @@ export async function handleJusgoWebhook(ctx: Ctx, req: Request, res: Response) 
   let body: any; try { body = JSON.parse(raw.toString('utf8')); } catch { return void res.status(400).json({ error: { code: 'bad_json', message: 'Invalid JSON' } }); }
   const delivery = req.get('x-jusgo-delivery') || body.id || '';
   const type = String(body.type ?? body.event_type ?? req.get('x-jusgo-event') ?? '');
+  await logJusgoChange(ctx, 'webhook', type, body);
   if (delivery && (await ctx.db.query('SELECT 1 FROM jusgo_webhook_deliveries WHERE delivery_id=$1', [delivery])).rows[0]) return void res.json({ ok: true, duplicate: true });
   if (/^(booking|venue|playing_area|pricing)\./.test(type)) { // a change made in JusGo (booking, venue, court or price): applied on PlaynX, once by its event id
     await applyJusgoChange(ctx, changeFromWebhook({ ...body, id: body.id ?? delivery, type }));

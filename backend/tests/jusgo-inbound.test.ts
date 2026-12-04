@@ -136,6 +136,32 @@ describe('JusGo -> PlaynX: a booking on JusGo closes the slot here', () => {
     env.jusgo.catalog.venues = [];
   });
 
+  it('hours follow the Partner API: the venue week, a court week that wins over it (empty = the venue week), and the slot start / end; every change is logged', async () => {
+    const admin = await createAdmin(env); const f: any = await createApprovedVenue(env, admin);
+    const ch = (type: string, fields: Record<string, unknown>) => ({ ...change(type, f, null), entityType: type.split('.')[0], externalVenueId: f.venue.id, changedFields: Object.keys(fields), newValues: fields });
+    const hours = async () => Object.fromEntries((await env.db.query(`SELECT day_of_week AS d, to_char(open_time,'HH24:MI') AS o, to_char(close_time,'HH24:MI') AS c, is_closed
+        FROM playing_area_hours WHERE playing_area_id=$1`, [f.area.id])).rows.map((h: any) => [h.d, h.is_closed ? 'closed' : `${h.o}-${h.c}`]));
+    // the venue's week reaches the court (a day missing is closed; a midnight close is the end of the day)
+    env.jusgo.pending.push(ch('venue.updated', { operating_hours: [{ day_of_week: 0, open_time: '06:00:00', close_time: '00:00:00' }, { day_of_week: 1, open_time: '07:00:00', close_time: '23:00:00' }] }));
+    await pollJusgoChanges(env.ctx);
+    expect(await hours()).toMatchObject({ 0: '06:00-23:59', 1: '07:00-23:00', 2: 'closed' });
+    // the court's own week wins over the venue's, and a later venue change does not overwrite it
+    env.jusgo.pending.push(ch('playing_area.updated', { operating_hours: [{ day_of_week: 1, open_time: '05:00:00', close_time: '22:00:00' }] }));
+    env.jusgo.pending.push(ch('venue.updated', { operating_hours: [{ day_of_week: 1, open_time: '08:00:00', close_time: '20:00:00' }] }));
+    await pollJusgoChanges(env.ctx);
+    expect(await hours()).toMatchObject({ 0: 'closed', 1: '05:00-22:00' });
+    // slots only between the slot settings' start_time and end_time
+    env.jusgo.pending.push(ch('playing_area.updated', { slot_configuration: { duration_in_minutes: 60, min_duration_minutes: 60, max_duration_minutes: 120, start_time: '06:00:00', end_time: '21:00:00' } }));
+    await pollJusgoChanges(env.ctx);
+    expect(await hours()).toMatchObject({ 1: '06:00-21:00' });
+    // an empty court week: the court uses the venue's again (still inside the slot window)
+    env.jusgo.pending.push(ch('playing_area.updated', { operating_hours: [] }));
+    await pollJusgoChanges(env.ctx);
+    expect(await hours()).toMatchObject({ 0: 'closed', 1: '08:00-20:00' });
+    const logged = (await env.db.query(`SELECT source, type FROM jusgo_change_log WHERE body->>'externalVenueId'=$1`, [f.venue.id])).rows;
+    expect(logged.length).toBeGreaterThanOrEqual(5); expect(logged.every((l: any) => l.source === 'poll')).toBe(true);
+  });
+
   it('a playing area added on JusGo appears on PlaynX in the same venue, once, and its bookings close its slots', async () => {
     const admin = await createAdmin(env); const f: any = await createApprovedVenue(env, admin); const day = dayAhead(9);
     env.jusgo.catalog.venues = [{ id: 'v-n', externalId: f.venue.id, name: 'Green Arena', playingAreas: [

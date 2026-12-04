@@ -52,15 +52,48 @@ async function patchRow(q: Queryable, table: 'venues' | 'playing_areas', id: str
 
 const areasOf = async (q: Queryable, venueId: string) => (await q.query('SELECT id FROM playing_areas WHERE venue_id=$1', [venueId])).rows.map((r: any) => r.id as string);
 
-/** JusGo's weekly hours (a day missing = closed) replace the playing area's. day_of_week 0 = Sunday, the same as PlaynX. */
-async function setHours(q: Queryable, areaId: string, hours: any[]) {
-  if (!Array.isArray(hours)) return;
-  await q.query('DELETE FROM playing_area_hours WHERE playing_area_id=$1', [areaId]);
+/*
+ * Hours, as JusGo's Partner API describes them: a venue's weekly hours; a court's own weekly hours, which win over the venue's (an empty
+ * list means the court uses its venue's); and the court's slot settings start_time / end_time, between which slots are offered. Each
+ * arrives as its own change and is kept in jusgo_hours as sent; a court's PlaynX hours are then worked out again from all three.
+ * In a weekly list day_of_week 0 = Sunday (as on PlaynX) and a day missing from the list is closed.
+ */
+const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const closeOf = (t: unknown) => { const c = hhmm(t); return c === '00:00' || c === '24:00' ? '23:59' : c; }; // midnight: until the end of the day
+
+async function keepHours(q: Queryable, id: string, kind: 'venue' | 'area', patch: { operating_hours?: unknown; slot_start?: string | null; slot_end?: string | null }) {
+  await q.query(`INSERT INTO jusgo_hours (id, kind, operating_hours, slot_start, slot_end) VALUES ($1,$2,$3,$4,$5)
+     ON CONFLICT (id) DO UPDATE SET
+       operating_hours = CASE WHEN $6 THEN EXCLUDED.operating_hours ELSE jusgo_hours.operating_hours END,
+       slot_start = CASE WHEN $7 THEN EXCLUDED.slot_start ELSE jusgo_hours.slot_start END,
+       slot_end = CASE WHEN $7 THEN EXCLUDED.slot_end ELSE jusgo_hours.slot_end END, updated_at = now()`,
+    [id, kind, 'operating_hours' in patch ? JSON.stringify(Array.isArray(patch.operating_hours) ? patch.operating_hours : []) : null,
+      patch.slot_start ?? null, patch.slot_end ?? null, 'operating_hours' in patch, 'slot_start' in patch]);
+}
+
+/** A playing area's PlaynX hours from what JusGo sent: its own week, else its venue's, inside its slot start / end. Nothing sent: unchanged. */
+export async function refreshAreaHours(q: Queryable, areaId: string) {
+  const r = (await q.query(`SELECT a.operating_hours AS own, v.operating_hours AS venue, to_char(a.slot_start,'HH24:MI') AS s, to_char(a.slot_end,'HH24:MI') AS e
+      FROM playing_areas pa LEFT JOIN jusgo_hours a ON a.id=pa.id LEFT JOIN jusgo_hours v ON v.id=pa.venue_id WHERE pa.id=$1`, [areaId])).rows[0];
+  if (!r) return;
+  const week: any[] | null = Array.isArray(r.own) && r.own.length ? r.own : Array.isArray(r.venue) ? r.venue : null;
+  if (!week && !r.s && !r.e) return; // JusGo has sent no hours for this court or its venue yet
+  const current = (await q.query(`SELECT day_of_week AS d, to_char(open_time,'HH24:MI') AS o, to_char(close_time,'HH24:MI') AS c, is_closed FROM playing_area_hours WHERE playing_area_id=$1`, [areaId])).rows;
+  const want: [number, string, string, boolean][] = [];
   for (let d = 0; d < 7; d++) {
-    const h = hours.find((x) => Number(x?.day_of_week) === d && hhmm(x.open_time) && hhmm(x.close_time));
-    await q.query('INSERT INTO playing_area_hours (playing_area_id, day_of_week, open_time, close_time, is_closed) VALUES ($1,$2,$3,$4,$5)',
-      [areaId, d, h ? hhmm(h.open_time) : '00:00', h ? (hhmm(h.close_time) === '00:00' ? '23:59' : hhmm(h.close_time)) : '23:59', !h]); // a closed day still needs open < close
+    let open: string | null = null, close: string | null = null;
+    if (week) { const h = week.find((x) => Number(x?.day_of_week) === d && hhmm(x.open_time) && closeOf(x.close_time)); if (h) { open = hhmm(h.open_time); close = closeOf(h.close_time); } }
+    else { const h = current.find((x: any) => x.d === d && !x.is_closed); if (h) { open = h.o; close = h.c; } } // only a slot window came: narrow the hours there are
+    if (open && close && r.s && toMin(r.s) > toMin(open)) open = r.s;
+    if (open && close && r.e && r.e !== '00:00' && toMin(r.e) < toMin(close)) close = r.e;
+    const ok = !!open && !!close && toMin(open) < toMin(close);
+    want.push(ok ? [d, open!, close!, false] : [d, '00:00', '23:59', true]); // a closed day still needs open < close
   }
+  const key = (rows: [number, string, string, boolean][]) => rows.map((x) => x.join('|')).sort().join(';');
+  if (key(current.map((x: any) => [x.d, x.o, x.c, x.is_closed])) === key(want)) return;
+  await q.query('DELETE FROM playing_area_hours WHERE playing_area_id=$1', [areaId]);
+  for (const [d, o, c, closed] of want)
+    await q.query('INSERT INTO playing_area_hours (playing_area_id, day_of_week, open_time, close_time, is_closed) VALUES ($1,$2,$3,$4,$5)', [areaId, d, o, c, closed]);
 }
 async function setExceptions(q: Queryable, areaId: string, list: any[]) {
   if (!Array.isArray(list)) return;
@@ -118,7 +151,12 @@ async function applyCourt(q: Queryable, areaId: string, f: Record<string, any>) 
     instant_booking: typeof slots.instant_booking === 'boolean' ? slots.instant_booking : undefined,
   });
   if ('sport_types' in f || 'sportTypes' in f) await setAreaSports(q, areaId, f.sport_types ?? f.sportTypes);
-  if ('operating_hours' in f) await setHours(q, areaId, f.operating_hours);
+  const window = slots && typeof slots === 'object' && ('start_time' in slots || 'end_time' in slots);
+  if ('operating_hours' in f || window) {
+    await keepHours(q, areaId, 'area', { ...('operating_hours' in f ? { operating_hours: f.operating_hours } : {}),
+      ...(window ? { slot_start: hhmm(slots.start_time), slot_end: hhmm(slots.end_time) } : {}) });
+    await refreshAreaHours(q, areaId);
+  }
   if ('hour_exceptions' in f) await setExceptions(q, areaId, f.hour_exceptions);
   if (f.pricing) await setPricing(q, areaId, f.pricing);
 }
@@ -136,7 +174,10 @@ async function applyVenue(q: Queryable, venueId: string, f: Record<string, any>)
   if (active === false) await q.query(`UPDATE venues SET status='ready' WHERE id=$1 AND status='approved'`, [venueId]); // switched off on JusGo: hidden here
   if (active === true) await q.query(`UPDATE venues SET status='approved' WHERE id=$1 AND status='ready'`, [venueId]);
   if ('sports' in f) await setVenueSports(q, venueId, f.sports);
-  if ('operating_hours' in f) for (const id of await areasOf(q, venueId)) await setHours(q, id, f.operating_hours);
+  if ('operating_hours' in f) { // the venue's week: used by its courts that have no hours of their own
+    await keepHours(q, venueId, 'venue', { operating_hours: f.operating_hours });
+    for (const id of await areasOf(q, venueId)) await refreshAreaHours(q, id);
+  }
   if ('hour_exceptions' in f) for (const id of await areasOf(q, venueId)) await setExceptions(q, id, f.hour_exceptions);
 }
 

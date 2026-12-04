@@ -102,6 +102,14 @@ export function changeFromWebhook(event: any): JusgoChange {
   };
 }
 
+/** Keep what JusGo sent for 7 days (jusgo_change_log), so a change that does not show on PlaynX can be checked. Never fails the change. */
+export async function logJusgoChange(ctx: Ctx, source: 'webhook' | 'poll', type: string, body: unknown) {
+  try {
+    await ctx.db.query('INSERT INTO jusgo_change_log (source, type, body) VALUES ($1,$2,$3)', [source, type || null, JSON.stringify(body ?? null)]);
+    if (Math.random() < 0.02) await ctx.db.query(`DELETE FROM jusgo_change_log WHERE received_at < now() - interval '7 days'`);
+  } catch (e) { console.error('[jusgo] could not log a change', e); }
+}
+
 /** What the owner's JusGo sync page shows: is the JusGo -> PlaynX side running, and when did it last work. */
 export const jusgoInboundStatus = { lastPollAt: null as string | null, lastChanges: 0, lastReconcileAt: null as string | null, lastError: null as string | null, lastErrorAt: null as string | null };
 const failed = (e: any) => { jusgoInboundStatus.lastError = `${e?.code ?? ''} ${e?.message ?? e}`.trim(); jusgoInboundStatus.lastErrorAt = new Date().toISOString(); };
@@ -116,6 +124,7 @@ export async function pollJusgoChanges(ctx: Ctx): Promise<number> {
     for (let page = 0; page < 20; page++) { // at most 4000 changes a run
       const res = await ctx.jusgo.changes(200);
       for (const c of res.changes ?? []) {
+        await logJusgoChange(ctx, 'poll', String(c?.type ?? ''), c);
         try { await applyJusgoChange(ctx, c); } catch (e) { console.error('[jusgo] change failed', c?.eventId, e); }
         n++;
       }
