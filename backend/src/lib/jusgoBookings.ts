@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { Ctx } from '../types.js';
 import type { JusgoChange } from './jusgo.js';
 import { applyJusgoCatalog, applyJusgoDetailChange, resolveArea } from './jusgoDetails.js';
+import { getSetting } from './settings.js';
 
 /*
  * JusGo -> PlaynX: a booking made anywhere else on JusGo (walk-in, phone, another app) closes the same slot on PlaynX, so it is never sold twice.
@@ -178,11 +179,10 @@ export async function reconcileJusgoAvailability(ctx: Ctx, days = 30): Promise<n
 
 /*
  * Blocked times set in JusGo (playing_area.updated with "blocks" and/or "weekly_blocks"). Each change carries the whole list: it replaces what
- * came before. A one-date block becomes one PlaynX block; a weekly block becomes one PlaynX block per matching day from today for WEEKLY_DAYS
- * days, made again every day from the kept list (extendJusgoWeeklyBlocks), so a block with no end date never runs out. A block gone from
+ * came before. A one-date block becomes one PlaynX block; a weekly block becomes one PlaynX block per matching day from today up to the
+ * furthest day a customer can book (the admin's max advance booking days; no court allows more), made again every day from the kept list (extendJusgoWeeklyBlocks), so a block with no end date never runs out. A block gone from
  * the list opens its time again; a block already over is left as it was.
  */
-const WEEKLY_DAYS = 60;
 export async function replaceCourtBlocks(ctx: Ctx, areaId: string, courtKey: string, nv: Record<string, any>) {
   const tz = (await ctx.db.query('SELECT v.timezone FROM playing_areas a JOIN venues v ON v.id=a.venue_id WHERE a.id=$1', [areaId])).rows[0]?.timezone ?? 'Asia/Kolkata';
   const want = new Map<string, { start: string; end: string; reason: string }>();
@@ -190,11 +190,12 @@ export async function replaceCourtBlocks(ctx: Ctx, areaId: string, courtKey: str
   if (replaceOnce) for (const b of nv.blocks) if (b?.start && b?.end) want.set(`blk:${courtKey}:${b.id ?? `${b.start}`}`, { start: b.start, end: b.end, reason: b.reason });
   if (replaceWeekly) {
     const today = new Date(ctx.now().getTime());
+    const ahead = (Number(await getSetting<number>(ctx.db, 'max_advance_booking_days', 60)) || 60) + 1; // + today
     for (const w of nv.weekly_blocks) {
       const days: number[] = Array.isArray(w?.days_of_week) ? w.days_of_week.map(Number) : [];
       const s = String(w?.start_time ?? '').slice(0, 5); const e = String(w?.end_time ?? '').slice(0, 5);
       if (!days.length || !/^\d{2}:\d{2}$/.test(s) || !/^\d{2}:\d{2}$/.test(e)) continue;
-      for (let i = 0; i < WEEKLY_DAYS; i++) {
+      for (let i = 0; i < ahead; i++) {
         const date = new Date(today.getTime() + i * 86400_000).toLocaleDateString('en-CA', { timeZone: tz }); // YYYY-MM-DD in the venue's time
         const dow = new Date(`${date}T12:00:00Z`).getUTCDay();
         if (!days.includes(dow) || (w.valid_from && date < w.valid_from) || (w.valid_until && date > w.valid_until)) continue;
@@ -223,7 +224,7 @@ export async function replaceCourtBlocks(ctx: Ctx, areaId: string, courtKey: str
 }
 
 /**
- * Once a day for each court, the weekly blocks JusGo last sent are made again from today, so they keep reaching WEEKLY_DAYS days ahead
+ * Once a day for each court, the weekly blocks JusGo last sent are made again from today, so they keep reaching the furthest day a customer can book
  * (JusGo sends the list only when it changes, and its busy times do not show blocks). Returns how many courts were extended.
  */
 export async function extendJusgoWeeklyBlocks(ctx: Ctx): Promise<number> {
