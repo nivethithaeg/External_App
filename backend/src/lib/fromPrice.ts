@@ -13,7 +13,7 @@ export async function areaFromPrices(q: Queryable, areaIds: string[]): Promise<M
     q.query(`SELECT id, slot_minutes FROM playing_areas WHERE id = ANY($1::uuid[])`, [areaIds]),
     q.query(`SELECT playing_area_id AS id, day_of_week, open_time::text AS o, close_time::text AS c FROM playing_area_hours WHERE playing_area_id = ANY($1::uuid[]) AND NOT is_closed`, [areaIds]),
     q.query(`SELECT playing_area_id AS id, sport_id FROM playing_area_sports WHERE playing_area_id = ANY($1::uuid[])`, [areaIds]),
-    q.query(`SELECT area_id AS id, sport_id, day_type, day_of_week, start_time::text AS start_time, end_time::text AS end_time, price_per_hour::float8 AS price_per_hour
+    q.query(`SELECT area_id AS id, sport_id, day_type, day_of_week, start_time::text AS start_time, end_time::text AS end_time, price_per_hour::float8 AS price_per_hour, priority
                FROM pricing_rules WHERE area_id = ANY($1::uuid[]) AND price_per_hour > 0`, [areaIds]),
   ]);
   const group = <T extends { id: string }>(rows: T[]) => { const m = new Map<string, T[]>(); for (const r of rows) m.set(r.id, [...(m.get(r.id) ?? []), r]); return m; };

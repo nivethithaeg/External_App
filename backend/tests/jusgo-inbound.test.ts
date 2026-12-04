@@ -162,6 +162,26 @@ describe('JusGo -> PlaynX: a booking on JusGo closes the slot here', () => {
     expect(logged.length).toBeGreaterThanOrEqual(5); expect(logged.every((l: any) => l.source === 'poll')).toBe(true);
   });
 
+  it('slot prices set in JusGo for PlaynX win over the hourly price and the rules, by day and by date, and are replaced when changed', async () => {
+    const admin = await createAdmin(env); const f: any = await createApprovedVenue(env, admin);
+    const day = dayAhead(10); const dow = new Date(`${day}T12:00:00Z`).getUTCDay(); const other = dayAhead(11);
+    const pricing = (slotPrices: any[]) => ({ pricePerHour: 1000, separatePrice: false, rules: [{ days: [dow], start: '18:00', end: '22:00', pricePerHour: 1500 }], slotPrices });
+    const priceAt = async (date: string, time: string) => (await request(env.app).get(`/api/areas/${f.area.id}/slots`).query({ date, sportId: f.football.id, duration: 60 })).body.slots
+      .find((s: any) => new Date(s.startsAt).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }) === time)?.price;
+    env.jusgo.catalog.venues = [{ id: 'v-sp', externalId: f.venue.id, name: f.venue.name, playingAreas: [{ id: 'pa-sp', externalId: f.area.id, name: f.area.name,
+      pricing: pricing([{ day: dow, start: '18:00', end: '19:00', pricePerHour: 999 }, { date: other, start: '18:00', end: '19:00', pricePerHour: 2500 }]) }] }];
+    await reconcileJusgoAvailability(env.ctx);
+    expect(await priceAt(day, '18:00')).toBe(999);   // the day slot price beats the 18:00-22:00 rule
+    expect(await priceAt(day, '19:00')).toBe(1500);  // the rule
+    expect(await priceAt(other, '18:00')).toBe(2500); // the date slot price
+    // changed in JusGo: the old slot prices go
+    env.jusgo.catalog.venues[0].playingAreas[0].pricing = pricing([{ day: dow, start: '18:00', end: '19:00', pricePerHour: 1100 }]);
+    await reconcileJusgoAvailability(env.ctx);
+    expect(await priceAt(day, '18:00')).toBe(1100);
+    expect(await priceAt(other, '18:00')).not.toBe(2500);
+    env.jusgo.catalog.venues = [];
+  });
+
   it('a playing area added on JusGo appears on PlaynX in the same venue, once, and its bookings close its slots', async () => {
     const admin = await createAdmin(env); const f: any = await createApprovedVenue(env, admin); const day = dayAhead(9);
     env.jusgo.catalog.venues = [{ id: 'v-n', externalId: f.venue.id, name: 'Green Arena', playingAreas: [

@@ -119,23 +119,44 @@ async function setVenueSports(q: Queryable, venueId: string, names: unknown) {
   const ids = (await q.query('SELECT id FROM sports WHERE lower(name) = ANY($1) OR lower(slug) = ANY($1)', [names.map((n) => String(n).toLowerCase())])).rows.map((r: any) => r.id);
   if (ids.length) await q.query('INSERT INTO venue_sports (venue_id, sport_id) SELECT $1, unnest($2::int[]) ON CONFLICT DO NOTHING', [venueId, ids]);
 }
-/** JusGo's price for PlaynX on one court: the hourly price, plus rules for some days and hours. Replaces the weekly prices when different. */
+/**
+ * JusGo's price for PlaynX on one court (GET .../pricing, also in GET /v1/venues), replacing the court's prices when different:
+ * the hourly price, the rules for some days and hours, and the slot prices the owner set only for PlaynX (slotPrices). A slot price
+ * wins over everything: a weekly one ({ day }) is a rule with priority 2, a dated one ({ date }) a date price marked from_slot_prices.
+ */
 async function setPricing(q: Queryable, areaId: string, p: any) {
   const base = num(p?.pricePerHour);
   if (!base || base <= 0) return;
-  const want: [number | null, string, string, number][] = [[null, '00:00', '24:00', base]];
+  const endOf = (t: unknown) => (t === '24:00' || hhmm(t) === '00:00' ? '24:00' : hhmm(t)); // a slot up to midnight
+  const want: [number | null, string, string, number, number][] = [[null, '00:00', '24:00', base, 0]];
   if (!p.separatePrice) for (const r of Array.isArray(p.rules) ? p.rules : []) {
-    const price = num(r?.pricePerHour); const s = hhmm(r?.start); const e = r?.end === '24:00' ? '24:00' : hhmm(r?.end);
-    if (!price || !s || !e) continue;
-    for (const d of Array.isArray(r.days) && r.days.length ? r.days : [0, 1, 2, 3, 4, 5, 6]) want.push([Number(d), s, e, price]);
+    const price = num(r?.pricePerHour ?? r?.price_per_hour); const s = hhmm(r?.start); const e = endOf(r?.end);
+    if (!price || !s || !e || s >= e) continue;
+    for (const d of Array.isArray(r.days) && r.days.length ? r.days : [0, 1, 2, 3, 4, 5, 6]) want.push([Number(d), s, e, price, 0]);
+  }
+  const slotPrices: any[] = Array.isArray(p.slotPrices) ? p.slotPrices : Array.isArray(p.slot_prices) ? p.slot_prices : [];
+  const dated: [string, string, string, number][] = [];
+  for (const x of slotPrices) {
+    const price = num(x?.pricePerHour ?? x?.price_per_hour); const s = hhmm(x?.start); const e = endOf(x?.end);
+    if (!price || price <= 0 || !s || !e || s >= e) continue;
+    if (typeof x.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.date)) dated.push([x.date, s, e, price]);
+    else if (Number.isInteger(Number(x.day)) && Number(x.day) >= 0 && Number(x.day) <= 6) want.push([Number(x.day), s, e, price, 2]);
   }
   const key = (x: any[]) => x.map((r) => r.join('|')).sort().join(';');
-  const have = (await q.query(`SELECT day_of_week, to_char(start_time,'HH24:MI') AS s, CASE WHEN end_time='24:00' THEN '24:00' ELSE to_char(end_time,'HH24:MI') END AS e, price_per_hour::float8 AS p
-      FROM pricing_rules WHERE area_id=$1`, [areaId])).rows.map((r: any) => [r.day_of_week, r.s, r.e, r.p]);
-  if (key(have) === key(want)) return;
-  await q.query('DELETE FROM pricing_rules WHERE area_id=$1', [areaId]);
-  for (const [d, s, e, price] of want)
-    await q.query(`INSERT INTO pricing_rules (area_id, sport_id, day_type, day_of_week, start_time, end_time, price_per_hour) VALUES ($1,NULL,'all',$2,$3,$4,$5)`, [areaId, d, s, e, price]);
+  const have = (await q.query(`SELECT day_of_week, to_char(start_time,'HH24:MI') AS s, CASE WHEN end_time='24:00' THEN '24:00' ELSE to_char(end_time,'HH24:MI') END AS e, price_per_hour::float8 AS p, priority
+      FROM pricing_rules WHERE area_id=$1`, [areaId])).rows.map((r: any) => [r.day_of_week, r.s, r.e, r.p, r.priority]);
+  if (key(have) !== key(want)) {
+    await q.query('DELETE FROM pricing_rules WHERE area_id=$1', [areaId]);
+    for (const [d, s, e, price, prio] of want)
+      await q.query(`INSERT INTO pricing_rules (area_id, sport_id, day_type, day_of_week, start_time, end_time, price_per_hour, priority) VALUES ($1,NULL,'all',$2,$3,$4,$5,$6)`, [areaId, d, s, e, price, prio]);
+  }
+  const haveDated = (await q.query(`SELECT price_date::text AS d, to_char(start_time,'HH24:MI') AS s, CASE WHEN end_time='24:00' THEN '24:00' ELSE to_char(end_time,'HH24:MI') END AS e, price_per_hour::float8 AS p
+      FROM pricing_date_slots WHERE playing_area_id=$1 AND from_slot_prices AND status='ACTIVE'`, [areaId])).rows.map((r: any) => [r.d, r.s, r.e, r.p]);
+  if (key(haveDated) !== key(dated)) {
+    await q.query(`UPDATE pricing_date_slots SET status='REMOVED', ended_at=now(), updated_at=now() WHERE playing_area_id=$1 AND from_slot_prices AND status='ACTIVE'`, [areaId]);
+    for (const [d, s, e, price] of dated)
+      await q.query('INSERT INTO pricing_date_slots (playing_area_id, price_date, start_time, end_time, price_per_hour, from_slot_prices) VALUES ($1,$2,$3,$4,$5,true)', [areaId, d, s, e, price]);
+  }
 }
 
 /** A court's details from GET /v1/venues or a playing_area.updated change (JusGo names) onto the PlaynX playing area. */
@@ -207,7 +228,7 @@ export async function applyJusgoDetailChange(ctx: Ctx, c: JusgoChange): Promise<
     for (const e of Array.isArray(c.newValues?.entries) ? c.newValues!.entries : []) {
       const s = hhmm(e?.start); const en = e?.end === '24:00' ? '24:00' : hhmm(e?.end);
       if (typeof e?.date !== 'string' || !s || !en) continue;
-      await ctx.db.query(`UPDATE pricing_date_slots SET status=$5, ended_at=now(), updated_at=now() WHERE playing_area_id=$1 AND price_date=$2 AND start_time=$3::time AND end_time=$4::time AND status='ACTIVE'`,
+      await ctx.db.query(`UPDATE pricing_date_slots SET status=$5, ended_at=now(), updated_at=now() WHERE playing_area_id=$1 AND price_date=$2 AND start_time=$3::time AND end_time=$4::time AND status='ACTIVE' AND NOT from_slot_prices`,
         [areaId, e.date, s, en, e.action === 'removed' ? 'REMOVED' : 'SUPERSEDED']);
       if (e.action !== 'removed' && num(e.price_per_hour))
         await ctx.db.query('INSERT INTO pricing_date_slots (playing_area_id, price_date, start_time, end_time, price_per_hour) VALUES ($1,$2,$3,$4,$5)', [areaId, e.date, s, en, e.price_per_hour]);

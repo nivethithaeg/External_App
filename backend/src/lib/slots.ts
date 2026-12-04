@@ -8,7 +8,7 @@ export interface AreaContext {
   venue: { id: string; owner_id: string; name: string; timezone: string; status: string; cancellation_hours: number; discount_percent: number };
   rules: PriceRule[];
   /** slot prices the owner set for chosen dates */
-  dateSlots: { price_date: string; start_time: string; end_time: string; price_per_hour: number }[];
+  dateSlots: { price_date: string; start_time: string; end_time: string; price_per_hour: number; from_slot_prices?: boolean }[];
   adjustments: { label: string; start_date: string; end_date: string; percent: number }[];
 }
 
@@ -23,8 +23,8 @@ export async function loadAreaContext(q: Queryable, areaId: string, sportId: num
   if (!forOwner && (!r.is_active || r.venue_status !== 'approved' || r.approval_status === 'pending' || r.approval_status === 'rejected')) throw new HttpError(409, 'This area is not open for booking', 'area_unavailable');
   const s = await q.query('SELECT 1 FROM playing_area_sports WHERE playing_area_id=$1 AND sport_id=$2', [areaId, sportId]);
   if (!s.rows[0]) throw badRequest('This sport is not offered on the selected area', 'sport_not_offered');
-  const rules = await q.query('SELECT sport_id, day_type, day_of_week, start_time::text, end_time::text, price_per_hour FROM pricing_rules WHERE area_id=$1 AND price_per_hour > 0', [areaId]); // a ₹0 price is a price not set: the slot cannot be booked
-  const dateSlots = await q.query(`SELECT price_date::text AS price_date, start_time::text AS start_time, end_time::text AS end_time, price_per_hour::float8 AS price_per_hour FROM pricing_date_slots WHERE playing_area_id=$1 AND status='ACTIVE' AND price_per_hour > 0 AND price_date >= (now() - interval '2 days')::date`, [areaId]);
+  const rules = await q.query('SELECT sport_id, day_type, day_of_week, start_time::text, end_time::text, price_per_hour, priority FROM pricing_rules WHERE area_id=$1 AND price_per_hour > 0', [areaId]); // a ₹0 price is a price not set: the slot cannot be booked
+  const dateSlots = await q.query(`SELECT price_date::text AS price_date, start_time::text AS start_time, end_time::text AS end_time, price_per_hour::float8 AS price_per_hour, from_slot_prices FROM pricing_date_slots WHERE playing_area_id=$1 AND status='ACTIVE' AND price_per_hour > 0 AND price_date >= (now() - interval '2 days')::date`, [areaId]);
   const adj = await q.query(`SELECT label, start_date::text, end_date::text, percent FROM price_adjustments WHERE venue_id=$1 AND end_date >= (now() - interval '2 days')::date ORDER BY start_date`, [r.venue_id]);
   return {
     area: { id: r.id, venue_id: r.venue_id, name: r.name, slot_minutes: r.slot_minutes, min_duration_minutes: r.min_duration_minutes, max_duration_minutes: r.max_duration_minutes, is_active: r.is_active, advance_booking_days: r.advance_booking_days ?? null, instant_booking: r.instant_booking !== false },
@@ -65,10 +65,10 @@ export function adjustmentOn(ctx: AreaContext, date: string): { label: string; p
 }
 const adjusted = (price: number, adj: { percent: number } | null) => (adj ? round2((price * (100 + adj.percent)) / 100) : price);
 
-/** The weekly rules plus the prices set for this particular date (those win). */
+/** The weekly rules plus the prices set for this particular date (those win; a JusGo slot price for the date wins over both). */
 export function rulesOn(ctx: AreaContext, date: string): PriceRule[] {
   const own = ctx.dateSlots.filter((x) => x.price_date === date);
-  return own.length ? [...ctx.rules, ...own.map((x) => ({ sport_id: null, day_type: 'all' as const, day_of_week: null, start_time: x.start_time, end_time: x.end_time, price_per_hour: x.price_per_hour, priority: 1 }))] : ctx.rules;
+  return own.length ? [...ctx.rules, ...own.map((x) => ({ sport_id: null, day_type: 'all' as const, day_of_week: null, start_time: x.start_time, end_time: x.end_time, price_per_hour: x.price_per_hour, priority: x.from_slot_prices ? 3 : 1 }))] : ctx.rules;
 }
 
 export interface Quote { startsAt: Date; endsAt: Date; price: number }
