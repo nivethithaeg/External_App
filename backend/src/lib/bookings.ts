@@ -4,7 +4,7 @@ export const inr = (n: number | string) => `₹${Number(n).toLocaleString('en-IN
 import type { Ctx, AuthUser } from '../types.js';
 import type { Queryable } from '../db.js';
 import { HttpError, badRequest, conflict, forbidden, notFound } from '../errors.js';
-import { assertDuration, loadAreaContext, quote } from './slots.js';
+import { advanceDaysOf, assertDuration, loadAreaContext, quote } from './slots.js';
 import { evaluateCoupon } from './coupons.js';
 import { round2 } from './pricing.js';
 import { releaseWalletFor, walletBalance, walletCredit, walletDebit } from './wallet.js';
@@ -27,7 +27,7 @@ export async function lockSlot(ctx: Ctx, user: AuthUser, input: { areaId: string
     if (!ac.area.instant_booking) throw new HttpError(409, 'This playing area takes bookings through the venue. Please contact the venue to book it.', 'request_only');
     const qt = await quote(q, ac, input.sportId, input.startsAt, input.durationMinutes);
     if (qt.startsAt.getTime() <= now.getTime()) throw badRequest('That time has already passed', 'past');
-    const maxDays = Math.min(await getSetting<number>(q, 'max_advance_booking_days', 60), ac.area.advance_booking_days ?? 365);
+    const maxDays = advanceDaysOf(ac.area);
     if (qt.startsAt.getTime() - now.getTime() > maxDays * 86400000) throw badRequest(`Bookings open up to ${maxDays} days in advance`, 'too_far');
 
     await q.query(`DELETE FROM slot_locks WHERE expires_at <= $1`, [now.toISOString()]);
@@ -158,7 +158,7 @@ export async function createSeries(ctx: Ctx, user: AuthUser, input: { areaId: st
   const lockMinutes = await getSetting<number>(ctx.db, 'slot_lock_minutes', 10);
   const created = await ctx.db.tx(async (q) => {
     const ac = await loadAreaContext(q, input.areaId, input.sportId);
-    const maxDays = await getSetting<number>(q, 'max_advance_booking_days', 60);
+    const maxDays = advanceDaysOf(ac.area);
     const weeksStart = Array.from({ length: input.weeks }, (_, i) => new Date(new Date(input.startsAt).getTime() + i * 7 * 86400000).toISOString());
     const rate = Number((await q.query('SELECT commission_override FROM owner_profiles WHERE user_id=$1', [ac.venue.owner_id])).rows[0]?.commission_override ?? (await getSetting<number>(q, 'commission_percent', 10)));
     await q.query('DELETE FROM slot_locks WHERE expires_at <= $1', [now.toISOString()]);
@@ -567,7 +567,7 @@ export async function rescheduleBooking(ctx: Ctx, user: AuthUser, bookingId: str
     const minutes = Math.round((new Date(b.e).getTime() - new Date(b.s).getTime()) / 60000);
     const qt = await quote(q, ac, b.sport_id, startsAt, minutes);
     if (qt.startsAt.getTime() <= now.getTime()) throw badRequest('That time has already passed', 'past');
-    const maxDays = await getSetting<number>(q, 'max_advance_booking_days', 60);
+    const maxDays = advanceDaysOf(ac.area);
     if (qt.startsAt.getTime() - now.getTime() > maxDays * 86400000) throw badRequest(`Bookings open up to ${maxDays} days in advance`, 'too_far');
     if (qt.startsAt.getTime() === new Date(b.s).getTime()) throw badRequest('Choose a different time', 'same_slot');
     if (round2(qt.price) !== round2(Number(b.subtotal)))

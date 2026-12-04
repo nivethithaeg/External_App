@@ -397,16 +397,13 @@ export function adminRoutes(ctx: Ctx) {
   r.get('/settings', P('settings'), async (_req, res) => res.json({
     commissionPercent: await getSetting<number>(ctx.db, 'commission_percent', 10),
     slotLockMinutes: await getSetting<number>(ctx.db, 'slot_lock_minutes', 10),
-    maxAdvanceBookingDays: await getSetting<number>(ctx.db, 'max_advance_booking_days', 60),
     payoutHoldHours: await getSetting<number>(ctx.db, 'payout_hold_hours', 48),
     autoPayouts: await getSetting<boolean>(ctx.db, 'auto_payouts', true), autoPayoutMin: await getSetting<number>(ctx.db, 'auto_payout_min', 500), gstRate: await getSetting<number>(ctx.db, 'gst_rate', 18), gstSac: await getSetting<string>(ctx.db, 'gst_sac', '999692') }));
   r.put('/settings', P('settings'), async (req, res) => {
-    const b = parse(z.object({ commissionPercent: z.number().min(0).max(50).optional(), slotLockMinutes: z.number().int().min(2).max(30).optional(), maxAdvanceBookingDays: z.number().int().min(1).max(365).optional(), payoutHoldHours: z.number().int().min(0).max(720).optional(), autoPayouts: z.boolean().optional(), autoPayoutMin: z.number().min(100).max(1000000).optional(), gstRate: z.number().min(0).max(40).optional(), gstSac: z.string().trim().regex(/^[0-9]{4,8}$/).optional() }), req.body);
-    const map: Record<string, number | string | boolean | undefined> = { auto_payouts: b.autoPayouts, auto_payout_min: b.autoPayoutMin, gst_rate: b.gstRate, gst_sac: b.gstSac, commission_percent: b.commissionPercent, slot_lock_minutes: b.slotLockMinutes, max_advance_booking_days: b.maxAdvanceBookingDays, payout_hold_hours: b.payoutHoldHours };
+    const b = parse(z.object({ commissionPercent: z.number().min(0).max(50).optional(), slotLockMinutes: z.number().int().min(2).max(30).optional(), payoutHoldHours: z.number().int().min(0).max(720).optional(), autoPayouts: z.boolean().optional(), autoPayoutMin: z.number().min(100).max(1000000).optional(), gstRate: z.number().min(0).max(40).optional(), gstSac: z.string().trim().regex(/^[0-9]{4,8}$/).optional() }), req.body);
+    const map: Record<string, number | string | boolean | undefined> = { auto_payouts: b.autoPayouts, auto_payout_min: b.autoPayoutMin, gst_rate: b.gstRate, gst_sac: b.gstSac, commission_percent: b.commissionPercent, slot_lock_minutes: b.slotLockMinutes, payout_hold_hours: b.payoutHoldHours };
     for (const [k, v] of Object.entries(map)) if (v !== undefined)
       await ctx.db.query(`INSERT INTO platform_settings (key,value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [k, JSON.stringify(v)]);
-    // JusGo weekly blocks reach as far as customers can book: made again at the next minute check, not tomorrow
-    if (b.maxAdvanceBookingDays !== undefined) await ctx.db.query(`UPDATE jusgo_weekly_blocks SET extended_on = extended_on - 1`);
     await audit(ctx.db, req, 'settings.update', 'settings', null, b);
     res.json({ updated: true });
   });

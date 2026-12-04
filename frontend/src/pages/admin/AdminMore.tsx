@@ -159,8 +159,8 @@ export function AdminSettings() {
 }
 function SettingsForm({ d, onSaved }: { d: any; onSaved(): void }) {
   const { toast } = useToast();
-  const [f, setF] = useState({ commissionPercent: String(d.commissionPercent), slotLockMinutes: String(d.slotLockMinutes), maxAdvanceBookingDays: String(d.maxAdvanceBookingDays), autoPayouts: !!d.autoPayouts, autoPayoutMin: String(d.autoPayoutMin ?? 500), gstRate: String(d.gstRate ?? 18), gstSac: String(d.gstSac ?? '999692'), payoutHoldHours: String(d.payoutHoldHours ?? 48) });
-  const save = useMutation({ mutationFn: () => put('/admin/settings', { commissionPercent: +f.commissionPercent, slotLockMinutes: +f.slotLockMinutes, autoPayouts: f.autoPayouts, autoPayoutMin: +f.autoPayoutMin, gstRate: +f.gstRate, gstSac: f.gstSac, maxAdvanceBookingDays: +f.maxAdvanceBookingDays, payoutHoldHours: +f.payoutHoldHours }), onSuccess: onSaved, onError: (e) => toast(apiError(e), 'error') });
+  const [f, setF] = useState({ commissionPercent: String(d.commissionPercent), slotLockMinutes: String(d.slotLockMinutes), autoPayouts: !!d.autoPayouts, autoPayoutMin: String(d.autoPayoutMin ?? 500), gstRate: String(d.gstRate ?? 18), gstSac: String(d.gstSac ?? '999692'), payoutHoldHours: String(d.payoutHoldHours ?? 48) });
+  const save = useMutation({ mutationFn: () => put('/admin/settings', { commissionPercent: +f.commissionPercent, slotLockMinutes: +f.slotLockMinutes, autoPayouts: f.autoPayouts, autoPayoutMin: +f.autoPayoutMin, gstRate: +f.gstRate, gstSac: f.gstSac, payoutHoldHours: +f.payoutHoldHours }), onSuccess: onSaved, onError: (e) => toast(apiError(e), 'error') });
   return (
     <div className="max-w-xl"><PageHeader title="Commission & settings" subtitle="Applies to new bookings only" />
       <Card className="p-5"><form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
@@ -171,7 +171,7 @@ function SettingsForm({ d, onSaved }: { d: any; onSaved(): void }) {
         <Input label="Minimum automatic payout (₹)" type="number" min={100} value={f.autoPayoutMin} onChange={(e) => setF({ ...f, autoPayoutMin: e.target.value })} />
         <Input label="GST rate on bookings (%)" type="number" step="0.5" min={0} max={40} value={f.gstRate} onChange={(e) => setF({ ...f, gstRate: e.target.value })} hint="Shown on invoices for owners who have a GSTIN. Prices are GST-inclusive. Confirm the rate with your accountant." />
         <Input label="SAC code" value={f.gstSac} onChange={(e) => setF({ ...f, gstSac: e.target.value })} hint="Service accounting code printed on tax invoices (4–8 digits)." />
-        <Input label="Max advance booking (days)" type="number" min={1} max={365} value={f.maxAdvanceBookingDays} onChange={(e) => setF({ ...f, maxAdvanceBookingDays: e.target.value })} /><Button type="submit" loading={save.isPending}>Save settings</Button></form></Card></div>
+        <Button type="submit" loading={save.isPending}>Save settings</Button></form></Card></div>
   );
 }
 

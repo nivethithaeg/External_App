@@ -222,7 +222,7 @@ describe('JusGo -> PlaynX: a booking on JusGo closes the slot here', () => {
     expect(at(await slotsOf(f, day), day, '06:00').available).toBe(true);
   });
 
-  it('a weekly block with no end date keeps reaching the furthest day customers can book, as the days go by and when the admin changes it', async () => {
+  it('a weekly block with no end date keeps reaching the furthest day customers can book on the court, as the days go by and when the court changes it', async () => {
     const admin = await createAdmin(env); const f: any = await createApprovedVenue(env, admin);
     const area = (fields: Record<string, unknown>) => ({ ...change('playing_area.updated', f, null), entityType: 'playing_area', changedFields: Object.keys(fields), newValues: fields });
     env.jusgo.pending.push(area({ weekly_blocks: [{ id: 'w-9', days_of_week: [0, 1, 2, 3, 4, 5, 6], start_time: '19:00:00', end_time: '20:00:00', valid_from: null, valid_until: null, reason: 'Academic event' }] }));
@@ -238,12 +238,11 @@ describe('JusGo -> PlaynX: a booking on JusGo closes the slot here', () => {
       expect(new Date(after.last).getTime() - new Date(before.last).getTime()).toBe(10 * 86400_000); // reaches ten days further
       expect(new Date(after.first).getTime()).toBe(new Date(before.first).getTime()); // the days gone by keep their blocks
       expect(await extendJusgoWeeklyBlocks(env.ctx)).toBe(0); // once a day
-      // the admin lets customers book further ahead: the blocks follow at once
-      await request(env.app).put('/api/admin/settings').set(admin.auth).send({ maxAdvanceBookingDays: 90 }).expect(200);
-      try {
-        expect(await extendJusgoWeeklyBlocks(env.ctx)).toBe(1);
-        expect(new Date((await blocks()).last).getTime() - new Date(after.last).getTime()).toBe(30 * 86400_000);
-      } finally { await request(env.app).put('/api/admin/settings').set(admin.auth).send({ maxAdvanceBookingDays: 60 }).expect(200); }
+      // the court takes bookings further ahead (its owner or JusGo changed its advance booking days): the blocks follow at once
+      await env.db.query('UPDATE playing_areas SET advance_booking_days=90 WHERE id=$1', [f.area.id]);
+      expect(await extendJusgoWeeklyBlocks(env.ctx)).toBe(1);
+      expect(new Date((await blocks()).last).getTime() - new Date(after.last).getTime()).toBe(30 * 86400_000);
+      expect(await extendJusgoWeeklyBlocks(env.ctx)).toBe(0);
       // removed in JusGo: nothing more is made, and the blocks still to come go
       env.jusgo.pending.push(area({ weekly_blocks: [] }));
       await pollJusgoChanges(env.ctx);

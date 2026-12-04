@@ -1,7 +1,6 @@
 import type { Queryable } from '../db.js';
 import { HttpError, badRequest, notFound } from '../errors.js';
 import { priceFor, round2, toMin, type PriceRule } from './pricing.js';
-import { getSetting } from './settings.js';
 
 export interface AreaContext {
   area: { id: string; venue_id: string; name: string; slot_minutes: number; min_duration_minutes: number; max_duration_minutes: number; is_active: boolean; advance_booking_days: number | null; instant_booking: boolean };
@@ -89,13 +88,16 @@ export async function quote(q: Queryable, ctx: AreaContext, sportId: number, sta
   return { startsAt, endsAt: new Date(startsAt.getTime() + durationMin * 60000), price };
 }
 
+/** How many days ahead a playing area takes bookings: its own advance booking days (set by the owner, or from JusGo), else 60. */
+export const advanceDaysOf = (area: { advance_booking_days: number | null }) => area.advance_booking_days ?? 60;
+
 export interface SlotView { startsAt: string; endsAt: string; price: number | null; available: boolean; reason?: 'past' | 'booked' | 'held' | 'blocked' | 'unpriced' }
 
 export async function listSlots(q: Queryable, ctx: AreaContext, sportId: number, date: string, durationMin: number, now: Date, forUserId?: string): Promise<SlotView[]> {
   // The list may also be asked for one slot at a time (the area's slot length), even when the shortest booking is longer: the
   // customer then joins neighbouring slots. The booking itself is still checked against the minimum and maximum (quote).
   if (!(durationMin === ctx.area.slot_minutes && durationMin <= ctx.area.max_duration_minutes)) assertDuration(ctx, durationMin);
-  const maxDays = await getSetting<number>(q, 'max_advance_booking_days', 60);
+  const maxDays = advanceDaysOf(ctx.area);
   const dow = (await q.query(`SELECT extract(dow FROM $1::date)::int AS dow`, [date])).rows[0].dow as number;
   const open = await openingFor(q, ctx.area.id, dow, date);
   if (!open || open.is_closed) return [];
