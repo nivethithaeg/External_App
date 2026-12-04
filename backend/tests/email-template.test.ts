@@ -4,15 +4,16 @@ import path from 'node:path';
 import { renderEmail } from '../src/lib/emailTemplate.js';
 
 describe('PlaynX email design', () => {
-  it('a booking confirmation has the banner, greeting, details box, button and footer', () => {
+  it('a booking confirmation has the sports photo, heading, greeting, details with icons, button, sports row and footer', () => {
     const html = renderEmail({ appUrl: 'https://playnx.test/', type: 'booking_confirmed', title: 'Booking confirmed', text: 'Green Arena (Turf 1) on Sat. Reference PX-AB12CDE.',
       name: 'Priya Sharma', role: 'customer', details: [['Venue', 'Green Arena · Turf 1'], ['Date', 'Sat, 21 Nov 2026'], ['Time', '05:00 PM – 06:00 PM'], ['Booking ID', 'PX-AB12CDE']],
       cta: { label: 'View my booking', url: 'https://playnx.test/bookings/b1' } });
-    for (const t of ['Your Turf Booking', 'is Confirmed!', 'Get ready to play!', 'Hi Priya,', 'Your turf booking has been successfully confirmed.', 'Enjoy your game!', 'Booking Details', 'PX-AB12CDE', 'View my booking', 'https://playnx.test/bookings/b1', 'Premium', 'Help Centre', 'because you booked a turf with PlaynX', 'Unsubscribe']) expect(html).toContain(t);
+    for (const t of ['Your Turf Booking', 'is Confirmed!', 'Get ready to play!', 'Hi Priya &#128075;,', 'Your turf booking has been successfully confirmed.', 'Enjoy your game!', 'PX-AB12CDE', 'View my booking', 'https://playnx.test/bookings/b1', 'Your Sports, Your Game!', 'Football', 'Swimming', 'Help Centre', 'https://playnx.test/privacy', 'https://playnx.test/terms', 'because you booked a turf with PlaynX', 'Unsubscribe']) expect(html).toContain(t);
     // the pictures load from the website, so nothing is attached (mail apps would list attached pictures under the email)
     expect(html).not.toContain('cid:');
     const pics = [...html.matchAll(/(?:src|background)="https:\/\/playnx\.test\/email\/([a-z-]+\.(?:png|jpg))"/g)].map((m) => m[1]);
-    expect([...new Set(pics)].sort()).toEqual(['icon-ball.png', 'icon-bolt.png', 'icon-calendar.png', 'icon-shield.png', 'icon-trophy.png', 'playnx-banner.jpg', 'playnx-logo-light.png']);
+    expect([...new Set(pics)].sort()).toEqual(['detail-calendar.png', 'detail-clock.png', 'detail-pin.png', 'detail-ticket.png', 'foot-web.png', 'icon-shield-lock.png', 'playnx-hero.jpg', 'playnx-logo-light.png',
+      'sport-badminton.png', 'sport-basketball.png', 'sport-cricket.png', 'sport-football.png', 'sport-hockey.png', 'sport-swimming.png', 'sport-tennis.png', 'sport-volleyball.png']);
     for (const p of pics) expect(fs.existsSync(path.resolve(__dirname, '../../frontend/public/email', p)), p).toBe(true); // served by the website
     expect(html).toContain('https://playnx.test/settings'); // players manage their email settings here
   });

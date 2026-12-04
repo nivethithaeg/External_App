@@ -1,10 +1,12 @@
 /**
  * The PlaynX email design, used for every email the platform sends (players, venue owners and admins):
- * a full-width banner photo with the logo, a centred shield and a two-line heading for what the email is about, a greeting,
- * the message, a booking details box, one button, the four brand points in a soft panel, and a navy footer with the help line.
+ * a sports photo across the top with the logo, a shield, a centred two-line heading for what the email is about, a greeting,
+ * the message, a details box with an icon over each item, one button, a "Your Sports, Your Game!" row of sports,
+ * and a navy footer with the website, support email and phone, Privacy Policy and Terms of Service.
  * Email clients ignore most modern CSS, so this is table-based with inline styles and solid colour fallbacks.
- * Every picture (logos, banner, icons) is loaded from the website (APP_URL/email/..., the files in frontend/public/email), not attached:
+ * Every picture is loaded from the website (APP_URL/email/..., the files in frontend/public/email), not attached:
  * attached pictures show inside the design but many mail apps also list them under the email as separate files.
+ * Pictures used by earlier versions of the design stay in that folder so emails already sent still show them.
  */
 
 export type EmailRole = 'customer' | 'owner' | 'admin' | 'staff' | undefined;
@@ -66,7 +68,17 @@ const bannerFor = (type: string | undefined, title: string): [string, string, st
 /** the opening line under "Hi name," when it differs from the notification text */
 const OPENING: Record<string, string> = { booking_confirmed: 'Your turf booking has been successfully confirmed.' };
 
-const POINTS: [string, string, string][] = [['icon-ball', 'Premium', 'Turfs'], ['icon-bolt', 'Instant', 'Booking'], ['icon-shield', 'Secure', 'Payments'], ['icon-trophy', 'Play More,', 'Worry Less']];
+const SPORTS = ['Football', 'Cricket', 'Badminton', 'Tennis', 'Basketball', 'Volleyball', 'Hockey', 'Swimming'];
+
+/** the icon over an item in the details box, picked from its label */
+function detailIcon(label: string) {
+  if (/date|day/i.test(label)) return 'detail-calendar.png';
+  if (/time|slot/i.test(label)) return 'detail-clock.png';
+  if (/device|browser/i.test(label)) return 'detail-device.png';
+  if (/\bid\b|ref|code|number/i.test(label)) return 'detail-ticket.png';
+  if (/turf|venue|area|ground|court|place|location/i.test(label)) return 'detail-pin.png';
+  return null;
+}
 
 /** why this person got the email, shown at the bottom */
 function reason(type: string | undefined, role: EmailRole) {
@@ -80,6 +92,7 @@ function reason(type: string | undefined, role: EmailRole) {
 export function renderEmail(e: EmailInput): string {
   const app = e.appUrl.replace(/\/+$/, '');
   const img = (file: string) => `${app}/email/${file}`; // a picture of the design, served by the website
+  const site = app.replace(/^https?:\/\//, '');
   const [h1, h2, sub] = bannerFor(e.type, e.title);
   const settings = e.role === 'owner' ? '/owner/notifications' : e.role === 'admin' ? '/admin/notifications' : '/settings';
   const canUnsubscribe = e.type !== 'otp' && e.type !== 'security';
@@ -88,85 +101,91 @@ export function renderEmail(e: EmailInput): string {
   const SOFT = '#F3EEFE';
 
   const details = e.details?.length ? `
-  <tr><td style="padding:14px 30px 0">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${SOFT};border:1px solid ${LINE};border-radius:20px">
-      <tr><td align="center" style="padding:20px 18px 6px">
-        <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-          <td valign="middle" style="padding-right:10px"><img src="${img('icon-calendar.png')}" width="30" height="30" alt="" style="display:block;border:0"></td>
-          <td valign="middle" style="font:700 19px ${FONT};color:${INK}">${esc(e.detailsTitle ?? 'Booking Details')}</td>
-        </tr></table>
-      </td></tr>
-      <tr><td style="padding:10px 12px 20px">
+  <tr><td style="padding:18px 40px 0">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${SOFT};border-radius:20px">
+      ${e.detailsTitle ? `<tr><td align="center" style="padding:18px 18px 0;font:700 17px ${FONT};color:${NAVY}">${esc(e.detailsTitle)}</td></tr>` : ''}
+      <tr><td style="padding:20px 10px">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-          ${e.details.map(([k, v], i) => `<td align="center" valign="top" style="padding:4px 10px;${i ? `border-left:1px solid ${LINE};` : ''}">
-            <div style="font:700 14px ${FONT};color:${NAVY}">${esc(k)}</div>
-            <div style="font:400 15px/1.4 ${FONT};color:${INK};padding-top:6px">${esc(v)}</div></td>`).join('')}
+          ${e.details.map(([k, v], i) => { const icon = detailIcon(k); return `<td align="center" valign="top" width="${Math.floor(100 / e.details!.length)}%" style="padding:2px 10px;${i ? `border-left:1px solid ${LINE};` : ''}">
+            ${icon ? `<img src="${img(icon)}" width="40" height="40" alt="" style="display:block;margin:0 auto 10px;border:0">` : ''}
+            <div style="font:700 15px ${FONT};color:${INK}">${esc(k)}</div>
+            <div style="font:400 14px/1.4 ${FONT};color:${INK};padding-top:4px">${esc(v)}</div></td>`; }).join('')}
         </tr></table>
-        ${e.detailsNote ? `<div style="font:400 13px/1.5 ${FONT};color:${MUTED};padding:14px 12px 0;text-align:center">${esc(e.detailsNote)}</div>` : ''}
       </td></tr>
     </table>
   </td></tr>` : '';
 
+  const note = e.detailsNote ? `
+  <tr><td align="center" style="padding:20px 46px 0;font:400 15px/1.6 ${FONT};color:${INK};text-align:center">${esc(e.detailsNote)}</td></tr>` : '';
+
   const cta = e.cta ? `
-  <tr><td align="center" style="padding:30px 24px 6px">
-    <a href="${esc(e.cta.url)}" style="display:inline-block;background:${PURPLE};background-image:linear-gradient(90deg,#4B12C2,#6A1BE0);color:#ffffff;text-decoration:none;font:600 18px ${FONT};padding:16px 56px;border-radius:999px;box-shadow:0 10px 24px -12px rgba(91,20,214,.7)">${esc(e.cta.label)} &nbsp;&rarr;</a>
+  <tr><td align="center" style="padding:26px 24px 6px">
+    <a href="${esc(e.cta.url)}" style="display:inline-block;background:${PURPLE};background-image:linear-gradient(90deg,#4B12C2,#6A1BE0);color:#ffffff;text-decoration:none;font:600 18px ${FONT};padding:15px 60px;border-radius:999px">${esc(e.cta.label)} &nbsp;&rarr;</a>
   </td></tr>` : '';
 
-  const points = POINTS.map(([icon, a, b]) => `
-      <td align="center" valign="top" width="25%" style="padding:6px 4px">
-        <img src="${img(`${icon}.png`)}" width="60" height="60" alt="" style="display:block;margin:0 auto;border:0">
-        <div style="font:500 14px/1.4 ${FONT};color:${INK};padding-top:8px">${a}<br>${b}</div></td>`).join('');
+  const sports = SPORTS.map((n) => `
+      <td align="center" valign="top" width="12.5%" style="padding:4px 2px">
+        <img src="${img(`sport-${n.toLowerCase()}.png`)}" width="56" height="56" alt="" style="display:block;margin:0 auto;border:0">
+        <div style="font:500 12px ${FONT};color:${INK};padding-top:6px">${n}</div></td>`).join('');
 
-  const help = e.supportEmail
-    ? `Need help? Contact us at <a href="mailto:${esc(e.supportEmail)}" style="color:${LIGHT};font-weight:700;text-decoration:none">${esc(e.supportEmail)}</a>${e.supportPhone ? `<br>or call <a href="tel:${esc(e.supportPhone.replace(/[^\d+]/g, ''))}" style="color:${LIGHT};font-weight:700;text-decoration:none">${esc(e.supportPhone)}</a>` : ''}`
-    : `Need help? Visit our <a href="${app}/help" style="color:${LIGHT};font-weight:700;text-decoration:none">Help Centre</a>`;
+  const contact = (icon: string, inner: string) => `<td valign="middle" style="padding:0 14px 0 0;white-space:nowrap"><img src="${img(icon)}" width="18" height="18" alt="" style="display:inline-block;vertical-align:middle;border:0">&nbsp;<span style="vertical-align:middle;font:400 13px ${FONT};color:#ffffff">${inner}</span></td>`;
+  const contacts = [
+    contact('foot-web.png', `<a href="${app}/" style="color:#ffffff;text-decoration:none">${esc(site)}</a>`),
+    e.supportEmail ? contact('foot-mail.png', `<a href="mailto:${esc(e.supportEmail)}" style="color:#ffffff;text-decoration:none">${esc(e.supportEmail)}</a>`) : '',
+    e.supportPhone ? contact('foot-phone.png', `<a href="tel:${esc(e.supportPhone.replace(/[^\d+]/g, ''))}" style="color:#ffffff;text-decoration:none">${esc(e.supportPhone)}</a>`) : '',
+  ].join('');
+  const help = e.supportEmail ? '' : `<div style="font:400 13px ${FONT};color:#ffffff;padding-top:10px">Need help? Visit our <a href="${app}/help" style="color:${LIGHT};font-weight:700;text-decoration:none">Help Centre</a></div>`;
 
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(e.title)}</title></head>
 <body style="margin:0;padding:0;background:${BG}">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${BG}"><tr><td align="center" style="padding:20px 10px">
-<table role="presentation" width="660" cellpadding="0" cellspacing="0" style="width:100%;max-width:660px;background:#ffffff;border:1.5px solid #D9CCF5;border-radius:26px;overflow:hidden;box-shadow:0 12px 40px -18px rgba(91,20,214,.35)">
+<table role="presentation" width="660" cellpadding="0" cellspacing="0" style="width:100%;max-width:660px;background:#ffffff;border-radius:24px;overflow:hidden;box-shadow:0 12px 40px -18px rgba(91,20,214,.35)">
 
-  <tr><td background="${img('playnx-banner.jpg')}" valign="top" style="height:230px;padding:24px 28px;background-color:${BANNER_NAVY};background-image:linear-gradient(100deg,rgba(7,15,75,.95) 0%,rgba(7,15,75,.55) 40%,rgba(7,15,75,0) 70%),url('${img('playnx-banner.jpg')}');background-size:cover;background-position:right center;background-repeat:no-repeat;border-radius:24px 24px 0 0">
-    <a href="${app}/" style="text-decoration:none"><img src="${img('playnx-logo-light.png')}" width="190" alt="PlaynX" style="display:block;width:190px;height:auto;border:0;font:800 28px ${FONT};color:#ffffff"></a>
-  </td></tr>
-  <tr><td style="height:6px;font-size:0;line-height:0;background:${PURPLE};background-image:linear-gradient(90deg,#4B12C2,#A100FF)">&nbsp;</td></tr>
-
-  <tr><td align="center" style="padding:30px 24px 0">
-    <img src="${img('icon-shield.png')}" width="84" height="84" alt="" style="display:block;margin:0 auto;border:0">
-  </td></tr>
-  <tr><td align="center" style="padding:14px 24px 0">
-    <div style="font:800 32px/1.2 ${FONT};color:${NAVY}">${esc(h1)}</div>
-    ${h2 ? `<div style="font:800 32px/1.2 ${FONT};color:${PURPLE}">${esc(h2)}</div>` : ''}
-    <div style="width:110px;height:4px;background:#7B3BFF;border-radius:4px;margin:14px auto 12px"></div>
-    <div style="font:400 16px ${FONT};color:${MUTED}">${esc(sub)}</div>
+  <tr><td style="padding:0;line-height:0;font-size:0;border-radius:24px 24px 0 0;overflow:hidden">
+    <a href="${app}/" style="text-decoration:none"><img src="${img('playnx-hero.jpg')}" width="660" alt="PlaynX" style="display:block;width:100%;max-width:660px;height:auto;border:0;border-radius:24px 24px 0 0;background:${BANNER_NAVY};font:800 28px ${FONT};color:#ffffff"></a>
   </td></tr>
 
-  <tr><td align="center" style="padding:24px 30px 4px;font:700 20px ${FONT};color:${NAVY}">Hi ${esc(e.name?.trim() ? e.name.trim().split(/\s+/)[0] : 'there')},</td></tr>
-  <tr><td align="center" style="padding:6px 34px 14px;font:400 16px/1.6 ${FONT};color:${INK};text-align:center">
+  <tr><td align="center" style="padding:0 24px">
+    <img src="${img('icon-shield-lock.png')}" width="158" alt="" style="display:block;margin:0 auto;width:158px;height:auto;border:0">
+  </td></tr>
+  <tr><td align="center" style="padding:10px 24px 0">
+    <div style="font:800 34px/1.2 ${FONT};color:${NAVY}">${esc(h1)}</div>
+    ${h2 ? `<div style="font:800 34px/1.2 ${FONT};color:${PURPLE}">${esc(h2)}</div>` : ''}
+    <div style="font:400 16px ${FONT};color:${MUTED};padding-top:10px">${esc(sub)}</div>
+  </td></tr>
+
+  <tr><td align="center" style="padding:20px 30px 0;font:400 17px ${FONT};color:${INK}">Hi ${esc(e.name?.trim() ? e.name.trim().split(/\s+/)[0] : 'there')} &#128075;,</td></tr>
+  <tr><td align="center" style="padding:6px 40px 4px;font:400 16px/1.6 ${FONT};color:${INK};text-align:center">
     ${esc(opening).replace(/\n/g, '<br>')}${e.type === 'booking_confirmed' ? ` <b style="color:${PURPLE}">Enjoy your game!</b>` : ''}
     ${e.html ?? ''}
   </td></tr>
   ${details}
+  ${note}
   ${cta}
 
-  <tr><td style="padding:28px 24px 26px">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${SOFT};border-radius:20px">
-      <tr><td align="center" style="padding:18px 12px 4px;font:700 16px ${FONT};color:${NAVY}"><span style="color:#7B3BFF">&mdash;</span>&nbsp; Play <span style="color:#A100FF">•</span> Experience <span style="color:#A100FF">•</span> Repeat &nbsp;<span style="color:#7B3BFF">&mdash;</span></td></tr>
-      <tr><td style="padding:8px 8px 18px">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${points}</tr></table>
+  <tr><td style="padding:28px 22px 30px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${SOFT};border-radius:22px">
+      <tr><td align="center" style="padding:18px 12px 8px;font:700 18px ${FONT};color:${NAVY}"><span style="color:#7B3BFF">&mdash;</span>&nbsp; Your Sports, Your Game! &nbsp;<span style="color:#7B3BFF">&mdash;</span></td></tr>
+      <tr><td style="padding:6px 6px 18px">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${sports}</tr></table>
       </td></tr>
     </table>
   </td></tr>
 
-  <tr><td style="height:6px;font-size:0;line-height:0;background:${PURPLE};background-image:linear-gradient(90deg,#A100FF,#4B12C2)">&nbsp;</td></tr>
-  <tr><td style="background:${NAVY};background-image:linear-gradient(110deg,${NAVY} 60%,#2A1494 88%,#5B14D6 100%);border-radius:0 0 24px 24px">
+  <tr><td style="height:6px;font-size:0;line-height:0;background:${PURPLE};background-image:linear-gradient(90deg,#4B12C2,#A100FF)">&nbsp;</td></tr>
+  <tr><td style="background:${NAVY};background-image:linear-gradient(110deg,${NAVY} 62%,#2A1494 90%,#5B14D6 100%);border-radius:0 0 24px 24px">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-      <td valign="middle" style="padding:24px 18px 18px 28px">
+      <td valign="middle" width="34%" style="padding:24px 16px 20px 26px">
         <a href="${app}/" style="text-decoration:none"><img src="${img('playnx-logo-light.png')}" width="170" alt="PlaynX" style="display:block;width:170px;height:auto;border:0;font:800 24px ${FONT};color:#ffffff"></a>
+        <div style="font:400 12px/1.5 ${FONT};color:#D6D9EE;padding-top:8px">Book sports venues. Play anytime, anywhere.</div>
       </td>
-      <td valign="middle" style="padding:24px 28px 18px 18px;border-left:1px solid rgba(255,255,255,.2);font:400 14px/1.7 ${FONT};color:#ffffff">${help}</td>
+      <td valign="middle" style="padding:24px 22px 20px 20px;border-left:1px solid rgba(255,255,255,.2)">
+        <table role="presentation" cellpadding="0" cellspacing="0"><tr>${contacts}</tr></table>
+        ${help}
+        <div style="font:400 13px ${FONT};padding-top:14px"><a href="${app}/privacy" style="color:#ffffff;text-decoration:none">Privacy Policy</a> <span style="color:#A100FF">&nbsp;•&nbsp;</span> <a href="${app}/terms" style="color:#ffffff;text-decoration:none">Terms of Service</a></div>
+      </td>
     </tr>
-    <tr><td colspan="2" align="center" style="padding:6px 24px 22px;border-top:1px solid rgba(255,255,255,.12);font:400 12px/1.8 ${FONT};color:#B9BDD6">
+    <tr><td colspan="2" align="center" style="padding:10px 24px 20px;border-top:1px solid rgba(255,255,255,.12);font:400 12px/1.8 ${FONT};color:#B9BDD6">
       ${reason(e.type, e.role)}${canUnsubscribe ? `<br><a href="${app}${settings}" style="color:${LIGHT}">Unsubscribe</a>` : ''}
     </td></tr></table>
   </td></tr>
