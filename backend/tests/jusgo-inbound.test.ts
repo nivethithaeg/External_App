@@ -270,6 +270,9 @@ describe('JusGo -> PlaynX: a booking on JusGo closes the slot here', () => {
     expect(env.gatewayCalls.refunds.slice(refundsBefore)).toEqual([expect.objectContaining({ paymentId: 'pay_JSGCANCEL' })]); // the whole payment back
     const note = (await env.db.query(`SELECT body FROM notifications WHERE user_id=$1 AND type='booking_cancelled'`, [c.id])).rows[0];
     expect(note.body).toMatch(/cancelled by the venue.*refunded to your original payment method/);
+    const told = (await env.db.query(`SELECT title, body FROM notifications WHERE user_id=$1 AND type='booking_cancelled'`, [f.owner.id])).rows;
+    expect(told).toEqual([expect.objectContaining({ title: 'Booking cancelled on JusGo' })]);
+    expect(told[0].body).toMatch(/was cancelled on JusGo, so it is cancelled on PlaynX too.*full refund of ₹/);
     const slots = (await request(env.app).get(`/api/areas/${f.area.id}/slots`).query({ date: day, sportId: f.football.id })).body.slots as any[];
     expect(slots.find((x: any) => x.startsAt === new Date(ist(day, '10:00')).toISOString()).available).toBe(true);
     // the same cancellation again does nothing more

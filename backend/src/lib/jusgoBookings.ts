@@ -116,12 +116,23 @@ async function cancelOurs(ctx: Ctx, b: any): Promise<ApplyResult> {
   if (!row || !['pending', 'confirmed'].includes(row.status)) return 'ignored'; // not ours, or already cancelled
   const owner = (await ctx.db.query('SELECT id, email, full_name FROM users WHERE id=$1', [row.owner_id])).rows[0];
   if (!owner) return 'ignored';
+  let done: Awaited<ReturnType<typeof cancelBooking>>;
   try {
-    await cancelBooking(ctx, { id: owner.id, email: owner.email, role: 'owner', adminRole: null, fullName: owner.full_name }, row.id, 'Cancelled by the venue');
+    done = await cancelBooking(ctx, { id: owner.id, email: owner.email, role: 'owner', adminRole: null, fullName: owner.full_name }, row.id, 'Cancelled by the venue');
   } catch (e) {
     if (e instanceof HttpError) { console.warn(`[jusgo] PlaynX booking ${row.id} cancelled on JusGo could not be cancelled here: ${e.message}`); return 'conflict'; }
     throw e;
   }
+  // the owner did it on JusGo, so PlaynX tells them what happened here (the customer is told by cancelBooking when they booked online)
+  const d = (await ctx.db.query(`SELECT b.reference, b.venue_name, b.area_name, COALESCE(b.walkin_name, b.customer_name, u.full_name) AS who,
+      to_char(lower(b.during) AT TIME ZONE v.timezone, 'Dy DD Mon YYYY, HH12:MI AM') AS at
+      FROM bookings b JOIN venues v ON v.id=b.venue_id LEFT JOIN users u ON u.id=b.customer_id WHERE b.id=$1`, [row.id])).rows[0];
+  const refund = Number(done?.refundAmount ?? 0);
+  await ctx.notifier.notify(owner.id, {
+    title: 'Booking cancelled on JusGo', type: 'booking_cancelled', email: true, data: { bookingId: row.id },
+    body: `Booking ${d.reference}${d.who ? ` (${d.who})` : ''} at ${d.venue_name}${d.area_name ? `, ${d.area_name}` : ''} on ${d.at} was cancelled on JusGo, so it is cancelled on PlaynX too and the slot is open again.`
+      + (refund > 0 ? ` The customer gets a full refund of ₹${refund.toLocaleString('en-IN')}.` : ''),
+  });
   return 'freed';
 }
 
