@@ -1,7 +1,7 @@
 /**
  * The PlaynX email design, used for every email the platform sends (players, venue owners and admins):
- * logo, a banner photo with a heading for what the email is about, a greeting, the message, a booking details box,
- * one button, four brand points, a navy footer and a help line.
+ * a full-width banner photo with the logo, a centred shield and a two-line heading for what the email is about, a greeting,
+ * the message, a booking details box, one button, the four brand points in a soft panel, and a navy footer with the help line.
  * Email clients ignore most modern CSS, so this is table-based with inline styles and solid colour fallbacks.
  * Every picture (logos, banner, icons) is loaded from the website (APP_URL/email/..., the files in frontend/public/email), not attached:
  * attached pictures show inside the design but many mail apps also list them under the email as separate files.
@@ -84,90 +84,92 @@ export function renderEmail(e: EmailInput): string {
   const settings = e.role === 'owner' ? '/owner/notifications' : e.role === 'admin' ? '/admin/notifications' : '/settings';
   const canUnsubscribe = e.type !== 'otp' && e.type !== 'security';
   const opening = (e.type && OPENING[e.type]) || e.text || '';
+  const LIGHT = '#C9B2FF'; // purple that reads on the navy footer
+  const SOFT = '#F3EEFE';
 
   const details = e.details?.length ? `
-  <tr><td style="padding:10px 24px 0">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F3EEFE;border:1px solid ${LINE};border-radius:18px">
-      <tr><td style="padding:20px 22px 8px">
+  <tr><td style="padding:14px 30px 0">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${SOFT};border:1px solid ${LINE};border-radius:20px">
+      <tr><td align="center" style="padding:20px 18px 6px">
         <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-          <td valign="middle" style="padding-right:12px"><img src="${img('icon-calendar.png')}" width="30" height="30" alt="" style="display:block;border:0"></td>
-          <td valign="middle" style="font:700 20px ${FONT};color:${INK}">${esc(e.detailsTitle ?? 'Booking Details')}</td>
+          <td valign="middle" style="padding-right:10px"><img src="${img('icon-calendar.png')}" width="30" height="30" alt="" style="display:block;border:0"></td>
+          <td valign="middle" style="font:700 19px ${FONT};color:${INK}">${esc(e.detailsTitle ?? 'Booking Details')}</td>
         </tr></table>
       </td></tr>
-      <tr><td style="padding:6px 12px 18px">
+      <tr><td style="padding:10px 12px 20px">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-          ${e.details.map(([k, v], i) => `<td valign="top" style="padding:4px 12px;${i ? `border-left:1px solid ${LINE};` : ''}">
-            <div style="font:400 13px ${FONT};color:${MUTED}">${esc(k)}</div>
-            <div style="font:600 15px/1.35 ${FONT};color:${INK};padding-top:6px">${esc(v)}</div></td>`).join('')}
+          ${e.details.map(([k, v], i) => `<td align="center" valign="top" style="padding:4px 10px;${i ? `border-left:1px solid ${LINE};` : ''}">
+            <div style="font:700 14px ${FONT};color:${NAVY}">${esc(k)}</div>
+            <div style="font:400 15px/1.4 ${FONT};color:${INK};padding-top:6px">${esc(v)}</div></td>`).join('')}
         </tr></table>
-        ${e.detailsNote ? `<div style="font:400 13px ${FONT};color:${MUTED};padding:12px 12px 0">${esc(e.detailsNote)}</div>` : ''}
+        ${e.detailsNote ? `<div style="font:400 13px/1.5 ${FONT};color:${MUTED};padding:14px 12px 0;text-align:center">${esc(e.detailsNote)}</div>` : ''}
       </td></tr>
     </table>
   </td></tr>` : '';
 
   const cta = e.cta ? `
-  <tr><td align="center" style="padding:30px 24px 8px">
-    <a href="${esc(e.cta.url)}" style="display:inline-block;background:${PURPLE};background-image:linear-gradient(90deg,#4B12C2,#6A1BE0);color:#ffffff;text-decoration:none;font:600 18px ${FONT};padding:16px 52px;border-radius:999px">${esc(e.cta.label)} &nbsp;&rarr;</a>
+  <tr><td align="center" style="padding:30px 24px 6px">
+    <a href="${esc(e.cta.url)}" style="display:inline-block;background:${PURPLE};background-image:linear-gradient(90deg,#4B12C2,#6A1BE0);color:#ffffff;text-decoration:none;font:600 18px ${FONT};padding:16px 56px;border-radius:999px;box-shadow:0 10px 24px -12px rgba(91,20,214,.7)">${esc(e.cta.label)} &nbsp;&rarr;</a>
   </td></tr>` : '';
 
-  const points = POINTS.map(([icon, a, b], i) => `
-      <td align="center" valign="top" width="25%" style="padding:6px 4px;${i ? `border-left:1px solid ${LINE};` : ''}">
-        <img src="${img(`${icon}.png`)}" width="64" height="64" alt="" style="display:block;margin:0 auto;border:0">
-        <div style="font:400 15px/1.4 ${FONT};color:${INK};padding-top:10px">${a}<br>${b}</div></td>`).join('');
+  const points = POINTS.map(([icon, a, b]) => `
+      <td align="center" valign="top" width="25%" style="padding:6px 4px">
+        <img src="${img(`${icon}.png`)}" width="60" height="60" alt="" style="display:block;margin:0 auto;border:0">
+        <div style="font:500 14px/1.4 ${FONT};color:${INK};padding-top:8px">${a}<br>${b}</div></td>`).join('');
 
-  const follow = `<td valign="middle" align="right" style="padding:22px 24px;border-left:1px solid rgba(255,255,255,.25);font:600 15px ${FONT};color:#ffffff">Play <span style="color:#A100FF">•</span> Experience <span style="color:#A100FF">•</span> Repeat</td>`;
+  const help = e.supportEmail
+    ? `Need help? Contact us at <a href="mailto:${esc(e.supportEmail)}" style="color:${LIGHT};font-weight:700;text-decoration:none">${esc(e.supportEmail)}</a>${e.supportPhone ? `<br>or call <a href="tel:${esc(e.supportPhone.replace(/[^\d+]/g, ''))}" style="color:${LIGHT};font-weight:700;text-decoration:none">${esc(e.supportPhone)}</a>` : ''}`
+    : `Need help? Visit our <a href="${app}/help" style="color:${LIGHT};font-weight:700;text-decoration:none">Help Centre</a>`;
 
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(e.title)}</title></head>
 <body style="margin:0;padding:0;background:${BG}">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${BG}"><tr><td align="center" style="padding:20px 10px">
-<table role="presentation" width="660" cellpadding="0" cellspacing="0" style="width:100%;max-width:660px;background:#ffffff;border:1.5px solid #D9CCF5;border-radius:26px;box-shadow:0 12px 40px -18px rgba(91,20,214,.35)">
-  <tr><td style="height:14px;font-size:0;line-height:0">&nbsp;</td></tr>
+<table role="presentation" width="660" cellpadding="0" cellspacing="0" style="width:100%;max-width:660px;background:#ffffff;border:1.5px solid #D9CCF5;border-radius:26px;overflow:hidden;box-shadow:0 12px 40px -18px rgba(91,20,214,.35)">
 
-  <tr><td align="center" style="padding:6px 24px 18px">
-    <a href="${app}/" style="text-decoration:none"><img src="${img('playnx-logo.png')}" width="300" alt="PlaynX" style="display:block;width:300px;max-width:75%;height:auto;border:0;font:800 34px ${FONT};color:${NAVY}"></a>
+  <tr><td background="${img('playnx-banner.jpg')}" valign="top" style="height:230px;padding:24px 28px;background-color:${BANNER_NAVY};background-image:linear-gradient(100deg,rgba(7,15,75,.95) 0%,rgba(7,15,75,.55) 40%,rgba(7,15,75,0) 70%),url('${img('playnx-banner.jpg')}');background-size:cover;background-position:right center;background-repeat:no-repeat;border-radius:24px 24px 0 0">
+    <a href="${app}/" style="text-decoration:none"><img src="${img('playnx-logo-light.png')}" width="190" alt="PlaynX" style="display:block;width:190px;height:auto;border:0;font:800 28px ${FONT};color:#ffffff"></a>
+  </td></tr>
+  <tr><td style="height:6px;font-size:0;line-height:0;background:${PURPLE};background-image:linear-gradient(90deg,#4B12C2,#A100FF)">&nbsp;</td></tr>
+
+  <tr><td align="center" style="padding:30px 24px 0">
+    <img src="${img('icon-shield.png')}" width="84" height="84" alt="" style="display:block;margin:0 auto;border:0">
+  </td></tr>
+  <tr><td align="center" style="padding:14px 24px 0">
+    <div style="font:800 32px/1.2 ${FONT};color:${NAVY}">${esc(h1)}</div>
+    ${h2 ? `<div style="font:800 32px/1.2 ${FONT};color:${PURPLE}">${esc(h2)}</div>` : ''}
+    <div style="width:110px;height:4px;background:#7B3BFF;border-radius:4px;margin:14px auto 12px"></div>
+    <div style="font:400 16px ${FONT};color:${MUTED}">${esc(sub)}</div>
   </td></tr>
 
-  <tr><td style="padding:0 16px">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-radius:20px;overflow:hidden;background:${BANNER_NAVY}">
-      <tr>
-        <td valign="middle" style="background:${BANNER_NAVY};background-image:linear-gradient(110deg,#6A1BD8 0%,#2A1494 30%,${BANNER_NAVY} 75%);height:200px;padding:0 10px 0 30px;border-radius:20px 0 0 20px">
-          <div style="font:italic 800 30px/1.15 ${FONT};color:#ffffff">${esc(h1)}</div>
-          ${h2 ? `<div style="font:italic 800 32px/1.2 ${FONT};color:#A77BFF">${esc(h2)}</div>` : ''}
-          <div style="width:150px;height:4px;background:#7B3BFF;border-radius:4px;margin:14px 0 16px"></div>
-          <div style="font:400 17px ${FONT};color:#ffffff">${esc(sub)}</div>
-        </td>
-        <td valign="top" width="290" style="width:290px;padding:0;border-radius:0 20px 20px 0;overflow:hidden;background:#070F4B"><img src="${img('playnx-banner.jpg')}" width="290" height="200" alt="" style="display:block;width:290px;height:200px;border:0;border-radius:0 20px 20px 0"></td>
-      </tr>
-    </table>
-  </td></tr>
-
-  <tr><td style="padding:30px 26px 6px;font:700 22px ${FONT};color:${NAVY}">Hi ${esc(e.name?.trim() ? e.name.trim().split(/\s+/)[0] : 'there')},</td></tr>
-  <tr><td style="padding:8px 26px 14px;font:400 17px/1.6 ${FONT};color:${INK}">
+  <tr><td align="center" style="padding:24px 30px 4px;font:700 20px ${FONT};color:${NAVY}">Hi ${esc(e.name?.trim() ? e.name.trim().split(/\s+/)[0] : 'there')},</td></tr>
+  <tr><td align="center" style="padding:6px 34px 14px;font:400 16px/1.6 ${FONT};color:${INK};text-align:center">
     ${esc(opening).replace(/\n/g, '<br>')}${e.type === 'booking_confirmed' ? ` <b style="color:${PURPLE}">Enjoy your game!</b>` : ''}
     ${e.html ?? ''}
   </td></tr>
   ${details}
   ${cta}
 
-  <tr><td style="padding:28px 12px 18px">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${points}</tr></table>
-  </td></tr>
-
-  <tr><td style="padding:12px 16px 0">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${NAVY};background-image:linear-gradient(110deg,${NAVY} 55%,#3A12A8 85%,#6A1BD8 100%);border-radius:18px">
-      <tr>
-        <td valign="middle" style="padding:20px 18px 20px 26px"><img src="${img('playnx-logo-light.png')}" width="190" alt="PlaynX" style="display:block;width:190px;height:auto;border:0;font:800 26px ${FONT};color:#ffffff"></td>
-        ${follow}
-      </tr>
+  <tr><td style="padding:28px 24px 26px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${SOFT};border-radius:20px">
+      <tr><td align="center" style="padding:18px 12px 4px;font:700 16px ${FONT};color:${NAVY}"><span style="color:#7B3BFF">&mdash;</span>&nbsp; Play <span style="color:#A100FF">•</span> Experience <span style="color:#A100FF">•</span> Repeat &nbsp;<span style="color:#7B3BFF">&mdash;</span></td></tr>
+      <tr><td style="padding:8px 8px 18px">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${points}</tr></table>
+      </td></tr>
     </table>
   </td></tr>
 
-  <tr><td align="center" style="padding:24px 24px 10px;font:400 15px/1.8 ${FONT};color:${INK}">
-    ${e.supportEmail ? `Need help? Contact us at <a href="mailto:${esc(e.supportEmail)}" style="color:${PURPLE};font-weight:700;text-decoration:none">${esc(e.supportEmail)}</a>${e.supportPhone ? ` or call <a href="tel:${esc(e.supportPhone.replace(/[^\d+]/g, ''))}" style="color:${PURPLE};font-weight:700;text-decoration:none">${esc(e.supportPhone)}</a>` : ''}` : `Need help? Visit our <a href="${app}/help" style="color:${PURPLE};font-weight:700;text-decoration:none">Help Centre</a>`}<br>
-    <span style="font-size:14px">${reason(e.type, e.role)}</span><br>
-    ${canUnsubscribe ? `<a href="${app}${settings}" style="color:${PURPLE};font-size:14px">Unsubscribe</a>` : ''}
+  <tr><td style="height:6px;font-size:0;line-height:0;background:${PURPLE};background-image:linear-gradient(90deg,#A100FF,#4B12C2)">&nbsp;</td></tr>
+  <tr><td style="background:${NAVY};background-image:linear-gradient(110deg,${NAVY} 60%,#2A1494 88%,#5B14D6 100%);border-radius:0 0 24px 24px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+      <td valign="middle" style="padding:24px 18px 18px 28px">
+        <a href="${app}/" style="text-decoration:none"><img src="${img('playnx-logo-light.png')}" width="170" alt="PlaynX" style="display:block;width:170px;height:auto;border:0;font:800 24px ${FONT};color:#ffffff"></a>
+      </td>
+      <td valign="middle" style="padding:24px 28px 18px 18px;border-left:1px solid rgba(255,255,255,.2);font:400 14px/1.7 ${FONT};color:#ffffff">${help}</td>
+    </tr>
+    <tr><td colspan="2" align="center" style="padding:6px 24px 22px;border-top:1px solid rgba(255,255,255,.12);font:400 12px/1.8 ${FONT};color:#B9BDD6">
+      ${reason(e.type, e.role)}${canUnsubscribe ? `<br><a href="${app}${settings}" style="color:${LIGHT}">Unsubscribe</a>` : ''}
+    </td></tr></table>
   </td></tr>
-  <tr><td style="height:16px;font-size:0;line-height:0">&nbsp;</td></tr>
 </table>
 </td></tr></table>
 </body></html>`;

@@ -11,8 +11,8 @@ describe('PlaynX email design', () => {
     for (const t of ['Your Turf Booking', 'is Confirmed!', 'Get ready to play!', 'Hi Priya,', 'Your turf booking has been successfully confirmed.', 'Enjoy your game!', 'Booking Details', 'PX-AB12CDE', 'View my booking', 'https://playnx.test/bookings/b1', 'Premium', 'Help Centre', 'because you booked a turf with PlaynX', 'Unsubscribe']) expect(html).toContain(t);
     // the pictures load from the website, so nothing is attached (mail apps would list attached pictures under the email)
     expect(html).not.toContain('cid:');
-    const pics = [...html.matchAll(/src="https:\/\/playnx\.test\/email\/([a-z-]+\.(?:png|jpg))"/g)].map((m) => m[1]);
-    expect([...new Set(pics)].sort()).toEqual(['icon-ball.png', 'icon-bolt.png', 'icon-calendar.png', 'icon-shield.png', 'icon-trophy.png', 'playnx-banner.jpg', 'playnx-logo-light.png', 'playnx-logo.png']);
+    const pics = [...html.matchAll(/(?:src|background)="https:\/\/playnx\.test\/email\/([a-z-]+\.(?:png|jpg))"/g)].map((m) => m[1]);
+    expect([...new Set(pics)].sort()).toEqual(['icon-ball.png', 'icon-bolt.png', 'icon-calendar.png', 'icon-shield.png', 'icon-trophy.png', 'playnx-banner.jpg', 'playnx-logo-light.png']);
     for (const p of pics) expect(fs.existsSync(path.resolve(__dirname, '../../frontend/public/email', p)), p).toBe(true); // served by the website
     expect(html).toContain('https://playnx.test/settings'); // players manage their email settings here
   });
