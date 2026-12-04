@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import type { Ctx } from '../types.js';
 import type { JusgoChange } from './jusgo.js';
 import { applyJusgoCatalog, applyJusgoDetailChange, resolveArea } from './jusgoDetails.js';
-import { advanceDaysOf } from './slots.js';
 
 /*
  * JusGo -> PlaynX: a booking made anywhere else on JusGo (walk-in, phone, another app) closes the same slot on PlaynX, so it is never sold twice.
@@ -179,61 +178,58 @@ export async function reconcileJusgoAvailability(ctx: Ctx, days = 30): Promise<n
 
 /*
  * Blocked times set in JusGo (playing_area.updated with "blocks" and/or "weekly_blocks"). Each change carries the whole list: it replaces what
- * came before. A one-date block becomes one PlaynX block; a weekly block becomes one PlaynX block per matching day from today up to the
- * furthest day a customer can book on that court (its advance booking days), made again every day from the kept list
- * (extendJusgoWeeklyBlocks), so a block with no end date never runs out. A block gone from the list opens its time again; a block already over is left as it was.
+ * came before. A one-date block becomes one PlaynX block. A weekly block becomes one PlaynX block on every matching day from today for a
+ * year (WEEKLY_DAYS: the furthest any court takes bookings), as JusGo shows it, made again every day from the kept list
+ * (extendJusgoWeeklyBlocks), so a block with no end date never runs out. A block ending at midnight ends at the end of its day. A block gone
+ * from the list opens its time again; a block already over is left as it was.
  */
+const WEEKLY_DAYS = 365;
 export async function replaceCourtBlocks(ctx: Ctx, areaId: string, courtKey: string, nv: Record<string, any>) {
-  const at = (await ctx.db.query('SELECT v.timezone, a.advance_booking_days FROM playing_areas a JOIN venues v ON v.id=a.venue_id WHERE a.id=$1', [areaId])).rows[0];
-  const tz = at?.timezone ?? 'Asia/Kolkata'; const aheadDays = advanceDaysOf({ advance_booking_days: at?.advance_booking_days ?? null });
+  const tz = (await ctx.db.query('SELECT v.timezone FROM playing_areas a JOIN venues v ON v.id=a.venue_id WHERE a.id=$1', [areaId])).rows[0]?.timezone ?? 'Asia/Kolkata';
+  const today = ctx.now().toLocaleDateString('en-CA', { timeZone: tz }); // YYYY-MM-DD in the venue's time
   const want = new Map<string, { start: string; end: string; reason: string }>();
   const replaceOnce = Array.isArray(nv.blocks); const replaceWeekly = Array.isArray(nv.weekly_blocks);
-  if (replaceOnce) for (const b of nv.blocks) if (b?.start && b?.end) want.set(`blk:${courtKey}:${b.id ?? `${b.start}`}`, { start: b.start, end: b.end, reason: b.reason });
-  if (replaceWeekly) {
-    const today = new Date(ctx.now().getTime());
-    const ahead = aheadDays + 1; // + today
-    for (const w of nv.weekly_blocks) {
-      const days: number[] = Array.isArray(w?.days_of_week) ? w.days_of_week.map(Number) : [];
-      const s = String(w?.start_time ?? '').slice(0, 5); const e = String(w?.end_time ?? '').slice(0, 5);
-      if (!days.length || !/^\d{2}:\d{2}$/.test(s) || !/^\d{2}:\d{2}$/.test(e)) continue;
-      for (let i = 0; i < ahead; i++) {
-        const date = new Date(today.getTime() + i * 86400_000).toLocaleDateString('en-CA', { timeZone: tz }); // YYYY-MM-DD in the venue's time
-        const dow = new Date(`${date}T12:00:00Z`).getUTCDay();
-        if (!days.includes(dow) || (w.valid_from && date < w.valid_from) || (w.valid_until && date > w.valid_until)) continue;
-        const r = (await ctx.db.query(`SELECT (($1::date + $2::time) AT TIME ZONE $4) AS s, (($1::date + $3::time) AT TIME ZONE $4) AS e`, [date, s, e, tz])).rows[0];
-        if (new Date(r.e) <= ctx.now()) continue;
-        want.set(`wblk:${courtKey}:${w.id ?? `${days.join('')}${s}`}:${date}`, { start: new Date(r.s).toISOString(), end: new Date(r.e).toISOString(), reason: w.reason });
-      }
-    }
+  if (replaceOnce) for (const b of nv.blocks) if (b?.start && b?.end) want.set(`blk:${courtKey}:${b.id ?? `${b.start}`}`, { start: new Date(b.start).toISOString(), end: new Date(b.end).toISOString(), reason: b.reason });
+  if (replaceWeekly) for (const w of nv.weekly_blocks) {
+    const days: number[] = Array.isArray(w?.days_of_week) ? w.days_of_week.map(Number).filter((d: number) => d >= 0 && d <= 6) : [];
+    const s = String(w?.start_time ?? '').slice(0, 5); const e = String(w?.end_time ?? '').slice(0, 5);
+    if (!days.length || !/^\d{2}:\d{2}$/.test(s) || !/^\d{2}:\d{2}$/.test(e)) continue;
+    // every matching day in the year ahead, in the venue's time (an end at or before the start, such as 00:00, is on the next day)
+    const dates = (await ctx.db.query(
+      `SELECT d::date::text AS date, ((d::date + $2::time) AT TIME ZONE $4) AS s, ((d::date + $3::time + CASE WHEN $3::time <= $2::time THEN interval '1 day' ELSE interval '0' END) AT TIME ZONE $4) AS e
+         FROM generate_series($1::date, $1::date + $5::int, interval '1 day') d
+        WHERE extract(dow FROM d)::int = ANY($6::int[]) AND ($7::date IS NULL OR d::date >= $7::date) AND ($8::date IS NULL OR d::date <= $8::date)`,
+      [today, s, e, tz, WEEKLY_DAYS, days, w.valid_from || null, w.valid_until || null])).rows;
+    for (const r of dates) if (new Date(r.e) > ctx.now())
+      want.set(`wblk:${courtKey}:${w.id ?? `${days.join('')}${s}`}:${r.date}`, { start: new Date(r.s).toISOString(), end: new Date(r.e).toISOString(), reason: w.reason });
   }
   if (replaceWeekly) { // kept, so the blocks can be made again further ahead every day (extendJusgoWeeklyBlocks)
-    if (nv.weekly_blocks.length) await ctx.db.query(`INSERT INTO jusgo_weekly_blocks (area_id, court_key, weekly_blocks, extended_on, ahead_days) VALUES ($1,$2,$3,$4::date,$5)
-        ON CONFLICT (area_id) DO UPDATE SET court_key=EXCLUDED.court_key, weekly_blocks=EXCLUDED.weekly_blocks, extended_on=EXCLUDED.extended_on, ahead_days=EXCLUDED.ahead_days, updated_at=now()`,
-      [areaId, courtKey, JSON.stringify(nv.weekly_blocks), ctx.now().toLocaleDateString('en-CA', { timeZone: tz }), aheadDays]);
+    if (nv.weekly_blocks.length) await ctx.db.query(`INSERT INTO jusgo_weekly_blocks (area_id, court_key, weekly_blocks, extended_on) VALUES ($1,$2,$3,$4::date)
+        ON CONFLICT (area_id) DO UPDATE SET court_key=EXCLUDED.court_key, weekly_blocks=EXCLUDED.weekly_blocks, extended_on=EXCLUDED.extended_on, updated_at=now()`,
+      [areaId, courtKey, JSON.stringify(nv.weekly_blocks), today]);
     else await ctx.db.query('DELETE FROM jusgo_weekly_blocks WHERE area_id=$1', [areaId]);
   }
   const prefixes = [...(replaceOnce ? [`blk:${courtKey}:%`] : []), ...(replaceWeekly ? [`wblk:${courtKey}:%`] : [])];
   // only blocks still to come: one already over stays as it was
-  const have = (await ctx.db.query(`SELECT j.jusgo_booking_id AS id FROM jusgo_slot_blocks j JOIN bookings b ON b.id=j.booking_id
-      WHERE j.jusgo_booking_id LIKE ANY($1) AND upper(b.during) > $2`, [prefixes, ctx.now()])).rows.map((r: any) => r.id as string);
-  for (const id of have) if (!want.has(id)) await removeBlock(ctx, id);
+  const have = new Map<string, string>((await ctx.db.query(`SELECT j.jusgo_booking_id AS id, lower(b.during) AS s, upper(b.during) AS e FROM jusgo_slot_blocks j JOIN bookings b ON b.id=j.booking_id
+      WHERE j.jusgo_booking_id LIKE ANY($1) AND upper(b.during) > $2`, [prefixes, ctx.now()])).rows.map((r: any) => [r.id, `${new Date(r.s).toISOString()}|${new Date(r.e).toISOString()}`]));
+  for (const id of have.keys()) if (!want.has(id)) await removeBlock(ctx, id);
   for (const [id, b] of want) {
+    if (have.get(id) === `${b.start}|${b.end}`) continue; // already there as it should be
     const r = await holdSlot(ctx, id, areaId, b.start, b.end, undefined);
-    if (r === 'blocked' && b.reason) await ctx.db.query(`UPDATE bookings SET notes=$2 FROM jusgo_slot_blocks j WHERE j.jusgo_booking_id=$1 AND bookings.id=j.booking_id`, [id, `Blocked in JusGo: ${String(b.reason).slice(0, 150)}`]);
-    else if (r === 'blocked') await ctx.db.query(`UPDATE bookings SET notes='Blocked in JusGo' FROM jusgo_slot_blocks j WHERE j.jusgo_booking_id=$1 AND bookings.id=j.booking_id`, [id]);
+    if (r === 'blocked') await ctx.db.query(`UPDATE bookings SET notes=$2 FROM jusgo_slot_blocks j WHERE j.jusgo_booking_id=$1 AND bookings.id=j.booking_id`,
+      [id, b.reason ? `Blocked in JusGo: ${String(b.reason).slice(0, 150)}` : 'Blocked in JusGo']);
   }
 }
 
 /**
- * Once a day for each court, and at once when the court's advance booking days change (by its owner or from JusGo), the weekly blocks JusGo
- * last sent are made again from today, so they keep reaching the furthest day a customer can book (JusGo sends the list only when it
- * changes, and its busy times do not show blocks). Returns how many courts were extended.
+ * Once a day for each court, the weekly blocks JusGo last sent are made again from today, so they keep reaching a year ahead (JusGo sends
+ * the list only when it changes, and its busy times do not show blocks). Returns how many courts were extended.
  */
 export async function extendJusgoWeeklyBlocks(ctx: Ctx): Promise<number> {
   const rows = (await ctx.db.query(`SELECT w.area_id, w.court_key, w.weekly_blocks FROM jusgo_weekly_blocks w
       JOIN playing_areas a ON a.id=w.area_id JOIN venues v ON v.id=a.venue_id
-      WHERE w.extended_on < ($1::timestamptz AT TIME ZONE COALESCE(v.timezone, 'Asia/Kolkata'))::date
-         OR w.ahead_days IS DISTINCT FROM COALESCE(a.advance_booking_days, $2)`, [ctx.now(), advanceDaysOf({ advance_booking_days: null })])).rows;
+      WHERE w.extended_on < ($1::timestamptz AT TIME ZONE COALESCE(v.timezone, 'Asia/Kolkata'))::date`, [ctx.now()])).rows;
   for (const r of rows) await replaceCourtBlocks(ctx, r.area_id, r.court_key, { weekly_blocks: r.weekly_blocks });
   return rows.length;
 }
