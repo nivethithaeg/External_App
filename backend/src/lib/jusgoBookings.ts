@@ -2,11 +2,13 @@ import crypto from 'node:crypto';
 import type { Ctx } from '../types.js';
 import type { JusgoChange } from './jusgo.js';
 import { applyJusgoCatalog, applyJusgoDetailChange, resolveArea } from './jusgoDetails.js';
+import { cancelBooking } from './bookings.js';
+import { HttpError } from '../errors.js';
 
 /*
  * JusGo -> PlaynX: a booking made anywhere else on JusGo (walk-in, phone, another app) closes the same slot on PlaynX, so it is never sold twice.
  * Each JusGo booking that holds a slot (HELD or CONFIRMED) becomes a PlaynX block on the paired playing area; when it is cancelled, expires or
- * is deleted, the block goes. Changes arrive from GET /v1/changes (polled every few seconds) or the webhook, in the same shape.
+ * is deleted, the block goes. A PlaynX booking the venue cancels on JusGo is cancelled here too, with a full refund (cancelOurs). Changes arrive from GET /v1/changes (polled every few seconds) or the webhook, in the same shape.
  * Venue, court and price changes are applied by jusgoDetails.ts; blocked times on a court (blocks, weekly_blocks) close slots here too.
  * The blocks are plain blocks, so the booking feed PlaynX gives JusGo never sends them back.
  */
@@ -73,9 +75,11 @@ async function apply(ctx: Ctx, c: JusgoChange): Promise<ApplyResult> {
   const b = c.booking ?? nv.booking ?? null;
   const jusgoId = String(b?.id ?? c.entityId ?? '');
   if (!jusgoId) return 'ignored';
-  if (b?.is_yours) return 'ignored'; // a PlaynX booking JusGo took from our feed: it is already on PlaynX
-  if (c.type === 'booking.deleted') return removeBlock(ctx, jusgoId);
   const status = String(b?.status ?? nv.status ?? '').toUpperCase();
+  if (b?.is_yours) { // a PlaynX booking JusGo took from our feed: only a cancellation by the venue on JusGo changes it here
+    return c.type === 'booking.cancelled' || c.type === 'booking.deleted' || status === 'CANCELLED' ? cancelOurs(ctx, b) : 'ignored';
+  }
+  if (c.type === 'booking.deleted') return removeBlock(ctx, jusgoId);
   if (FREES_SLOT.has(status) || c.type === 'booking.cancelled' || c.type === 'booking.expired') return removeBlock(ctx, jusgoId);
   if (c.type === 'booking.completed' || c.type === 'booking.no_show') return 'ignored'; // played: the slot is in the past
 
@@ -89,6 +93,36 @@ async function apply(ctx: Ctx, c: JusgoChange): Promise<ApplyResult> {
   if (!start || !end) return 'ignored';
   if (b && !HOLDS_SLOT.has(status) && !current) return 'ignored'; // something we never blocked and that does not hold a slot
   return holdSlot(ctx, jusgoId, areaId, start, end, b?.channel);
+}
+
+/**
+ * The venue cancelled a PlaynX booking on JusGo: it is cancelled here as a venue cancellation (cancelBooking, by the venue's owner), so the
+ * customer gets back all they paid online to where they paid it (wallet part to the wallet), is told in the app and by email, the slot opens
+ * on PlaynX too, and the booking feed sends it to JusGo as cancelled. The booking is found by the id our feed gave JusGo (external_reference),
+ * else by being the only PlaynX booking at that time on that court.
+ */
+async function cancelOurs(ctx: Ctx, b: any): Promise<ApplyResult> {
+  const ref = String(b?.external_reference ?? b?.external_id ?? '').trim();
+  let row = ref ? (await ctx.db.query(`SELECT b.id, b.status, v.owner_id FROM bookings b JOIN venues v ON v.id=b.venue_id
+      WHERE (b.id::text=$1 OR b.reference=$1) AND b.block_kind IS NULL`, [ref])).rows[0] : null;
+  if (!row && b?.start && b?.end) {
+    const areaId = await resolveArea(ctx.db, b.external_playing_area_id, b.playing_area_id);
+    if (isUuid(areaId)) {
+      const found = (await ctx.db.query(`SELECT b.id, b.status, v.owner_id FROM bookings b JOIN venues v ON v.id=b.venue_id
+          WHERE b.area_id=$1 AND b.during = tstzrange($2::timestamptz,$3::timestamptz,'[)') AND b.status IN ('pending','confirmed') AND b.block_kind IS NULL`, [areaId, b.start, b.end])).rows;
+      if (found.length === 1) row = found[0];
+    }
+  }
+  if (!row || !['pending', 'confirmed'].includes(row.status)) return 'ignored'; // not ours, or already cancelled
+  const owner = (await ctx.db.query('SELECT id, email, full_name FROM users WHERE id=$1', [row.owner_id])).rows[0];
+  if (!owner) return 'ignored';
+  try {
+    await cancelBooking(ctx, { id: owner.id, email: owner.email, role: 'owner', adminRole: null, fullName: owner.full_name }, row.id, 'Cancelled by the venue');
+  } catch (e) {
+    if (e instanceof HttpError) { console.warn(`[jusgo] PlaynX booking ${row.id} cancelled on JusGo could not be cancelled here: ${e.message}`); return 'conflict'; }
+    throw e;
+  }
+  return 'freed';
 }
 
 /** A webhook body (snake_case) in the GET /v1/changes shape, as JusGo's own docs do it. */

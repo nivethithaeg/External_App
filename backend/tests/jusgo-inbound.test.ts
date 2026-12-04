@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { createAdmin, createApprovedVenue, ist, setup, type TestEnv } from './helpers.js';
+import { createAdmin, createApprovedVenue, ist, pay, registerUser, setup, startBooking, type TestEnv } from './helpers.js';
 import { extendJusgoWeeklyBlocks, pollJusgoChanges, reconcileJusgoAvailability } from '../src/lib/jusgoBookings.js';
 
 const dayAhead = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
@@ -249,6 +249,33 @@ describe('JusGo -> PlaynX: a booking on JusGo closes the slot here', () => {
           WHERE b.area_id=$1 AND j.jusgo_booking_id LIKE 'wblk:%w-9:%' AND upper(b.during) > $2`, [f.area.id, env.ctx.now()])).rows[0].n;
       expect(left).toBe(0);
     } finally { env.clock.offsetMs -= 10 * 86400_000; }
+  });
+
+  it('a PlaynX booking the venue cancels on JusGo is cancelled here with a full refund, the customer is told, and the slot opens', async () => {
+    const admin = await createAdmin(env); const f: any = await createApprovedVenue(env, admin); const day = dayAhead(8);
+    const c = await registerUser(env, 'customer');
+    const r = await startBooking(env, c, f, ist(day, '10:00'), 60);
+    expect((await pay(env, c, r.booking.body.bookingId, r.booking.body.order.id, 'pay_JSGCANCEL')).status).toBe(200);
+    const id = r.booking.body.bookingId;
+    const ours = (extra: Record<string, unknown>) => ({ id: 'jsg-ours-1', playing_area_id: 'pa-1', start: ist(day, '10:00'), end: ist(day, '11:00'), is_yours: true, ...extra });
+    // JusGo confirming or changing our own booking changes nothing
+    env.jusgo.pending.push(change('booking.confirmed', f, ours({ status: 'CONFIRMED', external_reference: id })));
+    await pollJusgoChanges(env.ctx);
+    expect((await env.db.query('SELECT status FROM bookings WHERE id=$1', [id])).rows[0].status).toBe('confirmed');
+    const refundsBefore = env.gatewayCalls.refunds.length;
+    env.jusgo.pending.push(change('booking.cancelled', f, ours({ status: 'CANCELLED', external_reference: id })));
+    await pollJusgoChanges(env.ctx);
+    const b = (await env.db.query('SELECT status, cancel_reason, owner_amount::float8 AS owner_amount, total::float8 AS total FROM bookings WHERE id=$1', [id])).rows[0];
+    expect(b).toMatchObject({ status: 'cancelled', cancel_reason: 'Cancelled by the venue', owner_amount: 0 });
+    expect(env.gatewayCalls.refunds.slice(refundsBefore)).toEqual([expect.objectContaining({ paymentId: 'pay_JSGCANCEL' })]); // the whole payment back
+    const note = (await env.db.query(`SELECT body FROM notifications WHERE user_id=$1 AND type='booking_cancelled'`, [c.id])).rows[0];
+    expect(note.body).toMatch(/cancelled by the venue.*refunded to your original payment method/);
+    const slots = (await request(env.app).get(`/api/areas/${f.area.id}/slots`).query({ date: day, sportId: f.football.id })).body.slots as any[];
+    expect(slots.find((x: any) => x.startsAt === new Date(ist(day, '10:00')).toISOString()).available).toBe(true);
+    // the same cancellation again does nothing more
+    env.jusgo.pending.push(change('booking.cancelled', f, ours({ status: 'CANCELLED', external_reference: id })));
+    await pollJusgoChanges(env.ctx);
+    expect(env.gatewayCalls.refunds.length).toBe(refundsBefore + 1);
   });
 
   it('a venue change made in JusGo also arrives by the signed webhook', async () => {
