@@ -67,6 +67,14 @@ describe('JusGo webhook signature', () => {
 });
 
 describe('sign up with JusGo details', () => {
+  it('when JusGo cannot be reached after the right code, the same code works again instead of "Incorrect code"', async () => {
+    const email = `${uniq('jg')}@test.dev`; const real = env.ctx.jusgo!.requestLink; const code = async (h: any, id: string, c: string) => request(env.app).post(`/api/auth/jusgo-link/${id}/otp/verify`).set(h).send({ code: c });
+    const s = (await request(env.app).post('/api/auth/jusgo-link').send({ email, ownerCode: 'JGO-7X9QVZ' }).expect(201)).body; const h = { 'X-Link-Token': s.token }; const c = otpOf(email);
+    env.ctx.jusgo!.requestLink = async () => { throw new Error('down'); };
+    try { expect((await code(h, s.signup.id, c)).body.error.code).toBe('jusgo_unavailable'); expect((await code(h, s.signup.id, c)).body.error.code).toBe('jusgo_unavailable'); } finally { env.ctx.jusgo!.requestLink = real; }
+    expect((await code(h, s.signup.id, c)).body.signup.status).toBe('pending');
+  });
+
   it('a wrong PlaynX code stops everything: JusGo is never contacted', async () => {
     const email = `${uniq('jg')}@test.dev`;
     const s = (await request(env.app).post('/api/auth/jusgo-link').send({ email, ownerCode: 'jgo-7x9qvz' }).expect(201)).body;

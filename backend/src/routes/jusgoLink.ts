@@ -215,8 +215,9 @@ export function jusgoLinkRoutes(ctx: Ctx) {
     if (s.otp_attempts >= 5) throw new HttpError(429, 'Too many attempts. Ask for a new code.', 'otp_locked');
     await ctx.db.query('UPDATE jusgo_link_signups SET otp_attempts=otp_attempts+1 WHERE id=$1', [s.id]);
     if (!crypto.timingSafeEqual(Buffer.from(sha(`${code}:${s.id}`)), Buffer.from(s.otp_hash ?? ''.padEnd(64, '0')))) throw badRequest('Incorrect code', 'otp_invalid');
-    await ctx.db.query(`UPDATE jusgo_link_signups SET otp_verified_at=now(), otp_hash=NULL, updated_at=now() WHERE id=$1`, [s.id]);
-    await askJusgo(s);
+    await ctx.db.query(`UPDATE jusgo_link_signups SET otp_verified_at=now(), updated_at=now() WHERE id=$1`, [s.id]);
+    await askJusgo(s); // when JusGo cannot be asked just now, the same code works again
+    await ctx.db.query('UPDATE jusgo_link_signups SET otp_hash=NULL WHERE id=$1', [s.id]);
     res.json({ signup: await view((await ctx.db.query('SELECT * FROM jusgo_link_signups WHERE id=$1', [s.id])).rows[0]) });
   });
 
