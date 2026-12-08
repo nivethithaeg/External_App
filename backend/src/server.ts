@@ -1,5 +1,8 @@
 import { withFileEncryption } from './lib/fileCrypto.js';
 import { createJusgoClient } from './lib/jusgo.js';
+import { jusgoWaitMs, pollJusgoChanges, reconcileJusgoAvailability } from './lib/jusgoBookings.js';
+import { retryJusgoChanges, sendJusgoAnswers } from './lib/jusgoChanges.js';
+import { sendToJusgo } from './lib/jusgoSend.js';
 import http from 'node:http';
 import { loadConfig } from './config.js';
 import { createPgDb, isDbUnavailable } from './db.js';
@@ -39,6 +42,24 @@ realtime.current = attachRealtime(server, cfg);
 const payoutTimer = setInterval(() => runAutoPayouts(ctx).catch((e) => console.error('[auto-payouts]', e)), 60 * 60_000);
 setTimeout(() => runAutoPayouts(ctx).then((n) => n && console.log(`[auto-payouts] ${n} payout(s)${ctx.payouts?.test ? ' (TEST, no real transfer)' : ''}`)).catch((e) => console.error('[auto-payouts]', e)), 15_000); // and once soon after start
 const timer = setInterval(() => runMaintenance(ctx).catch((e) => console.error('[maintenance]', e)), 30_000);
+// JusGo -> PlaynX: bookings made on JusGo close the same slot here. Checked every JUSGO_POLL_SECONDS (2 by default; 0 switches it off).
+const jusgoEvery = Number(process.env.JUSGO_POLL_SECONDS ?? 2);
+let jusgoLastError = 0; let jusgoNext = 0;
+const jusgoTimer = cfg.JUSGO_API_KEY && jusgoEvery > 0 ? setInterval(() => Date.now() < jusgoNext ? undefined : pollJusgoChanges(ctx).catch((e) => {
+  jusgoNext = Date.now() + jusgoWaitMs(); // JusGo not answering: wait longer each time
+  if (Date.now() - jusgoLastError > 60_000) { jusgoLastError = Date.now(); console.error('[jusgo] reading changes failed:', e?.code ?? '', e?.message ?? e); } // at most once a minute in the log
+}), jusgoEvery * 1000) : null;
+// and every minute the safety net: JusGo's busy times per paired court, so a change that never reached us still closes the slot
+const jusgoCheck = () => reconcileJusgoAvailability(ctx).then((n) => n && console.log(`[jusgo] closed ${n} slot(s) busy on JusGo`)).catch((e) => console.error('[jusgo] availability check failed:', e?.code ?? '', e?.message ?? e));
+// PlaynX -> JusGo: bookings to confirm, cancel or move there; the answers to its changes; and changes that failed, tried again
+const jusgoLog = (what: string) => (e: any) => console.error(`[jusgo] ${what}:`, e?.code ?? '', e?.message ?? e);
+const jusgoSender = cfg.JUSGO_API_KEY && jusgoEvery > 0 ? setInterval(() => {
+  sendToJusgo(ctx).catch(jusgoLog('sending bookings failed'));
+  sendJusgoAnswers(ctx).catch(jusgoLog('telling JusGo about changes failed'));
+  retryJusgoChanges(ctx).catch(jusgoLog('trying changes again failed'));
+}, 5000) : null;
+const jusgoRecon = cfg.JUSGO_API_KEY && jusgoEvery > 0 ? setInterval(jusgoCheck, 60_000) : null;
+if (jusgoRecon) setTimeout(jusgoCheck, 10_000);
 // listen first (hosts like Hostinger expect it within seconds), then bring the database up to date; a failed migration still stops the app
 server.listen(cfg.PORT, () => console.log(`PlaynX API listening on :${cfg.PORT} (${cfg.NODE_ENV})`));
 if (process.env.AUTO_MIGRATE !== 'false') {
@@ -55,7 +76,7 @@ if (process.env.AUTO_MIGRATE !== 'false') {
   await runMigrations();
 }
 
-const shutdown = () => { clearInterval(timer); server.close(() => db.close().then(() => process.exit(0))); setTimeout(() => process.exit(1), 10_000).unref(); };
+const shutdown = () => { clearInterval(timer); if (jusgoTimer) clearInterval(jusgoTimer); if (jusgoRecon) clearInterval(jusgoRecon); if (jusgoSender) clearInterval(jusgoSender); server.close(() => db.close().then(() => process.exit(0))); setTimeout(() => process.exit(1), 10_000).unref(); };
 process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
 
 process.on('unhandledRejection', (e) => { console.error('[unhandledRejection]', e); reportError(e, { source: 'process' }); });

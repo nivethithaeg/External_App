@@ -17,6 +17,7 @@ import { ReceiptPage, MyReviewsPage, NearbyPage, OffersPage, PaymentsPage as Cus
 import { BookingDetailPage, BookingsPage, FavouritesPage, NotificationsPage, ProfilePage, SupportPage } from './pages/customer/Account';
 import { AboutPage, CancellationPage, ContactPage, CookiePage, HelpPage, OwnerAgreementPage, PrivacyPage, TermsPage } from './pages/customer/InfoPages';
 import { Loading } from './components/ui';
+import { ConnectedToJusGo, JusgoLockedPopup } from './components/JusgoNotices';
 import { useAuth } from './lib/auth';
 import { useLiveData } from './lib/socket';
 
@@ -63,6 +64,7 @@ export default function App() {
     <PaymentCelebrationHost />
     <ErrorBoundary key={loc.pathname}>
     <Suspense fallback={<Loading />}>
+      <JusgoLockedPopup /><ConnectedToJusGo />
       <Routes>
         <Route path="/login" element={<LoginPage portal="customer" />} />
         <Route path="/register" element={<RegisterPage portal="customer" />} />

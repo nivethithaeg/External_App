@@ -1,3 +1,4 @@
+import { refreshCourtBusy } from '../lib/jusgoBookings.js';
 import { areaFromPrices } from '../lib/fromPrice.js';
 import { venueAreaDays } from '../lib/ownerDay.js';
 import { Router } from 'express';
@@ -147,6 +148,7 @@ export function publicRoutes(ctx: Ctx) {
     const id = parse(z.uuid(), req.params.id);
     const q = parse(z.object({ date: z.iso.date(), sportId: z.coerce.number().int().positive(), duration: z.coerce.number().int().positive().default(60) }), req.query);
     const ac = await loadAreaContext(ctx.db, id, q.sportId);
+    await refreshCourtBusy(ctx, id); // a court on JusGo: what is busy there right now
     const slots = await listSlots(ctx.db, ac, q.sportId, q.date, q.duration, ctx.now(), req.user?.id);
     res.json({ areaId: id, venueId: ac.venue.id, date: q.date, timezone: ac.venue.timezone, durationMinutes: q.duration, discountPercent: ac.venue.discount_percent, specialPricing: adjustmentOn(ac, q.date), slots });
   });

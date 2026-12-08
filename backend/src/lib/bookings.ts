@@ -10,6 +10,8 @@ import { round2 } from './pricing.js';
 import { releaseWalletFor, walletBalance, walletCredit, walletDebit } from './wallet.js';
 import { getSetting } from './settings.js';
 import { emailLayout } from './mailer.js';
+import { holdOnJusgo } from './jusgoSend.js';
+import { refreshCourtBusy } from './jusgoBookings.js';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export function reference() {
@@ -117,6 +119,7 @@ export async function createBooking(ctx: Ctx, user: AuthUser, input: { lockId: s
     }
     return { bookingId: b.rows[0].id as string, reference: ref, total, cardDue, walletUse, free, ac, start, end, advance };
   });
+  await holdOrLetGo(ctx, [created.bookingId]);
 
   if (created.free) {
     await afterConfirmed(ctx, created.bookingId);
@@ -133,6 +136,16 @@ export async function createBooking(ctx: Ctx, user: AuthUser, input: { lockId: s
     };
   } catch (e) {
     await expireBooking(ctx, created.bookingId, 'Payment order could not be created');
+    throw e;
+  }
+}
+
+/** Before anything is charged, the slots are held on JusGo (a court paired with it). Sold there already: the new bookings go, coupon and wallet given back. */
+async function holdOrLetGo(ctx: Ctx, ids: string[]) {
+  try { await holdOnJusgo(ctx, ids); }
+  catch (e) {
+    await ctx.db.query(`UPDATE bookings SET status='pending' WHERE id = ANY($1) AND status='confirmed'`, [ids]); // paid wholly from the wallet
+    for (const id of ids) await expireBooking(ctx, id, 'The slot was already taken');
     throw e;
   }
 }
@@ -197,6 +210,7 @@ export async function createSeries(ctx: Ctx, user: AuthUser, input: { areaId: st
     }
     return { series, anchor: anchor as string, bookings, grand, walletUse, cardDue, free, venueId: ac.venue.id };
   });
+  await holdOrLetGo(ctx, created.bookings.map((b) => b.id));
   ctx.realtime.toVenue(created.venueId, 'slots:changed', { areaId: input.areaId });
   if (created.free) { await afterSeriesConfirmed(ctx, created.series); return { seriesId: created.series, bookingId: created.anchor, bookings: created.bookings, total: created.grand, walletUsed: created.walletUse, cardDue: 0, order: null }; }
   try {
@@ -552,6 +566,8 @@ export async function sendGameReminders(ctx: Ctx) {
  */
 export async function rescheduleBooking(ctx: Ctx, user: AuthUser, bookingId: string, startsAt: string) {
   const now = ctx.now();
+  const at = (await ctx.db.query('SELECT area_id FROM bookings WHERE id=$1 AND customer_id=$2', [bookingId, user.id])).rows[0]?.area_id;
+  if (at) await refreshCourtBusy(ctx, at, true); // is the new time really free on JusGo?
   const out = await ctx.db.tx(async (q) => {
     const r = await q.query(
       `SELECT b.*, lower(b.during) AS s, upper(b.during) AS e, v.owner_id, v.name AS venue_name, v.cancellation_hours, v.timezone, a.name AS area_name

@@ -33,16 +33,47 @@ export interface JusgoClient {
   fetchProfile(requestId: string, code: string): Promise<JusgoProfile>;
   /** downloads a signed document link (valid 15 minutes) */
   download(url: string): Promise<{ data: Buffer; contentType: string }>;
+  /** GET /v1/changes: what this app has not received yet, oldest first */
+  changes(limit?: number, again?: { after?: string | null; since?: string | null }): Promise<{ changes: JusgoChange[]; hasMore: boolean; nextAfter?: string | null }>;
+  /** POST /v1/changes/applied: which changes PlaynX saved or could not (at most 100); the venue owner sees it in JusGo */
+  applied(results: { eventId: string; status: 'applied' | 'failed'; message?: string }[]): Promise<unknown>;
+  /** POST /v1/bookings: hold (hold: true) or make a booking; the same requestId again returns the same booking */
+  createBooking(body: Record<string, unknown>, timeoutMs?: number): Promise<{ booking?: JusgoOwnBooking; sandbox?: boolean }>;
+  confirmBooking(id: string): Promise<{ booking: JusgoOwnBooking }>;
+  cancelBooking(id: string, body?: Record<string, unknown>): Promise<{ booking: JusgoOwnBooking }>;
+  /** GET /v1/bookings: only the bookings this app made (at most 31 days) */
+  bookings(from: string, to: string): Promise<{ bookings: JusgoOwnBooking[] }>;
+  booking(id: string): Promise<{ booking: JusgoOwnBooking }>;
+  /** PUT /v1/catalog: our venues and playing areas, so JusGo pairs the ids */
+  putCatalog(venues: unknown[]): Promise<unknown>;
+  /** GET /v1/venues: the linked venues and courts; a court's externalId is our playing area id once paired */
+  venues(): Promise<{ venues: { id: string; externalId?: string | null; name: string; playingAreas: { id: string; externalId?: string | null; name: string; status?: string }[] }[] }>;
+  /** GET /v1/playing-areas/{id}/availability: busy times on one court from every channel (at most 31 days) */
+  availability(courtId: string, from: string, to: string): Promise<{ busy: { start: string; end: string }[] }>;
+  /** GET /v1/playing-areas/{id}/pricing: JusGo's price for this app on one court */
+  pricing(courtId: string): Promise<{ pricing: any }>;
+}
+
+/** a booking this app made on JusGo */
+export interface JusgoOwnBooking { id: string; status: string; playingAreaId?: string; start?: string; end?: string; holdExpiresAt?: string | null; externalReference?: string | null }
+
+/** One change from JusGo, in the shape of GET /v1/changes (a webhook body is turned into this shape too). */
+export interface JusgoChange {
+  eventId: string; type: string; entityType?: string | null; entityId?: string | null;
+  venueId?: string | null; playingAreaId?: string | null; externalVenueId?: string | null; externalPlayingAreaId?: string | null;
+  createdAt?: string | null; changedFields?: string[] | null; previousValues?: Record<string, any>; newValues?: Record<string, any>;
+  booking?: { id: string; playing_area_id?: string; start?: string; end?: string; status?: string; channel?: string; is_yours?: boolean;
+    external_playing_area_id?: string | null } | null;
 }
 
 export function createJusgoClient(cfg: Pick<Config, 'JUSGO_API_URL' | 'JUSGO_API_KEY'>): JusgoClient {
   const base = cfg.JUSGO_API_URL.replace(/\/+$/, '');
-  const call = async <T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> => {
+  const call = async <T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, timeoutMs = 15_000): Promise<T> => {
     if (!cfg.JUSGO_API_KEY) throw new JusgoError(503, 'NOT_CONFIGURED', 'JusGo is not set up on this server');
     let res: Response;
     try {
       res = await fetch(`${base}${path}`, { method, headers: { 'X-Api-Key': cfg.JUSGO_API_KEY, 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
+        body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
     } catch (e) { throw new JusgoError(502, 'NETWORK', `JusGo could not be reached: ${(e as Error).message}`); }
     const text = await res.text();
     let json: any = null; try { json = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
@@ -54,6 +85,17 @@ export function createJusgoClient(cfg: Pick<Config, 'JUSGO_API_URL' | 'JUSGO_API
     requestLink: (email, ownerCode) => call('POST', '/v1/customer-link-request', ownerCode ? { email, ownerCode } : { email }),
     linkStatus: (requestId) => call('GET', `/v1/customer-link-status?requestId=${encodeURIComponent(requestId)}`),
     fetchProfile: async (requestId, code) => (await call<{ profile: JusgoProfile }>('POST', '/v1/customer-link-fetch', { requestId, code })).profile,
+    changes: (limit = 200, again) => call('GET', `/v1/changes?limit=${limit}${again?.after ? `&after=${encodeURIComponent(again.after)}` : again?.since ? `&since=${encodeURIComponent(again.since)}` : ''}`),
+    applied: (results) => call('POST', '/v1/changes/applied', { results }),
+    createBooking: (body, timeoutMs) => call('POST', '/v1/bookings', body, timeoutMs),
+    confirmBooking: (id) => call('POST', `/v1/bookings/${encodeURIComponent(id)}/confirm`, {}),
+    cancelBooking: (id, body) => call('POST', `/v1/bookings/${encodeURIComponent(id)}/cancel`, body ?? {}),
+    bookings: (from, to) => call('GET', `/v1/bookings?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+    booking: (id) => call('GET', `/v1/bookings/${encodeURIComponent(id)}`),
+    putCatalog: (venues) => call('PUT', '/v1/catalog', { venues }),
+    venues: () => call('GET', '/v1/venues'),
+    pricing: (courtId) => call('GET', `/v1/playing-areas/${encodeURIComponent(courtId)}/pricing`),
+    availability: (courtId, from, to) => call('GET', `/v1/playing-areas/${encodeURIComponent(courtId)}/availability?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
     async download(url) {
       // a relative link (/storage/...) is resolved against the JusGo address; up to 3 tries, the link lasts 15 minutes
       let target: URL;

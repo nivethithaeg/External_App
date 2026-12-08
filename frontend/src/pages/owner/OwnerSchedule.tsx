@@ -6,6 +6,7 @@ import { useToast } from '../../lib/toast';
 import { Badge, Button, Card, Empty, ErrorBox, Input, Loading, Modal, PageHeader, QueryBoundary, Select, Table, Tabs, Textarea, TimeInput } from '../../components/ui';
 import { cx, fmtDate, fmtRange, fmtTime, money, todayISO, titleCase } from '../../lib/utils';
 import { isIndianMobile } from '../../lib/phone';
+import { JusgoBadge, JusgoGuard, useJusgoManaged } from '../../components/JusgoNotices';
 
 const TZ = 'Asia/Kolkata'; // venues default to IST; item times are rendered in this zone
 const localDate = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: TZ });
@@ -138,11 +139,13 @@ export function SlotsPage() {
   const [sp] = useSearchParams();
   const { toast } = useToast(); const qc = useQueryClient();
   const areasQ = useQuery({ queryKey: ['owner-areas'], queryFn: () => get<{ areas: any[] }>('/owner/areas') });
+  const jusgo = useJusgoManaged();
   const hr = sp.get('hour');
   const [f, setF] = useState({ date: sp.get('date') ?? todayISO(), start: hr ? `${hr.padStart(2, '0')}:00` : '06:00', end: hr ? `${String(Math.min(24, +(sp.get('to') ?? +hr + 1))).padStart(2, '0')}:00` : '07:00', kind: 'blocked', reason: '', note: '', repeat: '0', endDate: '', days: [] as number[], event: false, eventKind: 'event', cname: '', cphone: '', amount: '', paid: '', method: 'cash', cancel: false });
   const [areaIds, setAreaIds] = useState<string[]>(sp.get('area') ? [sp.get('area')!] : []);
   const [result, setResult] = useState<{ created: number; conflicts: { area: string; startsAt: string }[] } | null>(null);
-  useEffect(() => { if (areaIds.length === 0 && areasQ.data?.areas.length === 1) setAreaIds([areasQ.data.areas[0].id]); }, [areasQ.data, areaIds.length]);
+  useEffect(() => { if (areaIds.length === 0 && areasQ.data?.areas.length === 1 && !jusgo.isManaged(areasQ.data.areas[0].venue_id)) setAreaIds([areasQ.data.areas[0].id]); }, [areasQ.data, areaIds.length, jusgo]);
+  useEffect(() => { const bad = areaIds.filter((id) => jusgo.isManaged(areasQ.data?.areas.find((a) => a.id === id)?.venue_id)); if (bad.length) setAreaIds(areaIds.filter((id) => !bad.includes(id))); }, [areaIds, areasQ.data, jusgo]);
   // JusGo picks the slots to block on a grid: the slots of the chosen playing area on the chosen date, a click selects or clears one
   const gridArea = areaIds.length === 1 && !f.endDate ? areasQ.data?.areas.find((a) => a.id === areaIds[0]) : undefined;
   const [picked, setPicked] = useState<string[]>([]);
@@ -170,10 +173,12 @@ export function SlotsPage() {
   const grouped = useMemo(() => { const m = new Map<string, any[]>(); areasQ.data?.areas.forEach((a) => m.set(a.venue_name, [...(m.get(a.venue_name) ?? []), a])); return [...m]; }, [areasQ.data]);
   return (
     <div className="max-w-3xl"><PageHeader title="Slot management" subtitle="Block time for private events or schedule maintenance. Customers cannot book blocked time." />
+      {jusgo.venueIds.length > 0 && <p role="note" className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-[#b5ea2d]/50 bg-[#b5ea2d]/10 px-3 py-2 text-sm"><JusgoBadge /><span>Playing areas marked JusGo are managed in JusGo: block their time in JusGo.</span></p>}
       {areasQ.isLoading ? <Loading /> : areasQ.isError ? <ErrorBox error={areasQ.error} /> : grouped.length === 0 ? <Empty title="No playing areas" hint="Add a playing area first." action={<Link to="/owner/venues" className="btn-primary">Go to venues</Link>} /> : (
         <Card className="p-5"><form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setResult(null); if (!ranges.length && f.end <= f.start) return toast('End time must be after start time', 'error'); if (!f.reason) return toast('Please select a reason.', 'error'); if (isEvent && (f.cname.trim().length < 2 || !isIndianMobile(f.cphone.replace(/[\s-]/g, '')))) return toast('Enter the customer name and a valid mobile number', 'error'); if (f.endDate && f.endDate < f.date) return toast('The end date cannot be before the start date', 'error'); if (!areaIds.length) return toast('Choose at least one area', 'error'); save.mutate(); }}>
           <fieldset><legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">Playing areas</legend>
-            {grouped.map(([venue, list]) => <div key={venue} className="mb-2"><p className="text-sm font-semibold">{venue}</p><div className="flex flex-wrap gap-2">{list.map((a) => { const on = areaIds.includes(a.id); return <button type="button" key={a.id} aria-pressed={on} onClick={() => setAreaIds(on ? areaIds.filter((i) => i !== a.id) : [...areaIds, a.id])} className={cx('chip !px-3 !py-1.5 text-sm', on && '!border-brand bg-brand/15 text-ink')}>{on ? '✓ ' : ''}{a.name}</button>; })}</div></div>)}</fieldset>
+            {grouped.map(([venue, list]) => <div key={venue} className="mb-2"><p className="text-sm font-semibold">{venue}</p><div className="flex flex-wrap gap-2">{list.map((a) => { const on = areaIds.includes(a.id); const chip = <button type="button" key={a.id} aria-pressed={on} onClick={() => setAreaIds(on ? areaIds.filter((i) => i !== a.id) : [...areaIds, a.id])} className={cx('chip !px-3 !py-1.5 text-sm', on && '!border-brand bg-brand/15 text-ink')}>{on ? '✓ ' : ''}{a.name}{jusgo.isManaged(a.venue_id) && <JusgoBadge className="ml-1" />}</button>;
+                  return jusgo.isManaged(a.venue_id) ? <JusgoGuard key={a.id} venueId={a.venue_id} what="the blocked times of this venue" banner={false}>{chip}</JusgoGuard> : chip; })}</div></div>)}</fieldset>
           <div className="grid gap-3 sm:grid-cols-3"><Input label="Date" type="date" min={todayISO()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} required /><TimeInput label="From" value={f.start} onChange={(v) => setF({ ...f, start: v })} /><TimeInput label="To" value={f.end} onChange={(v) => setF({ ...f, end: v })} /></div>
           {gridArea && (
             <section aria-label="Slots to block" className="space-y-2 rounded-xl border border-line p-3"><h3 className="text-sm font-bold">Slots to block on {fmtDate(`${f.date}T00:00:00+05:30`)}</h3>
@@ -220,7 +225,12 @@ export function BlockedPage() {
       <QueryBoundary q={q} empty={(d) => d.blocks.length === 0 && <Empty icon="⛔" title="Nothing blocked" hint="All your open hours are available to customers." />}>
         {(d) => <Table rows={d.blocks} columns={[{ key: 'area_name', header: 'Area', render: (b) => <div><b>{b.area_name}</b><div className="text-xs text-muted">{b.venue_name}</div></div> }, { key: 'when', header: 'When', render: (b) => fmtRange(b.starts_at, b.ends_at, b.timezone) },
           { key: 'kind', header: 'Type', render: (b) => <Badge status={b.kind === 'maintenance' ? 'pending' : 'cancelled'}>{titleCase(b.kind ?? 'blocked')}</Badge> }, { key: 'reason', header: 'Reason', render: (b) => b.reason ?? '—' },
-          { key: 'a', header: '', render: (b) => <Button variant="danger" className="!py-1" loading={rm.isPending && rm.variables === b.id} onClick={() => window.confirm('Reopen this time for bookings?') && rm.mutate(b.id)}>Unblock</Button> }]} />}
+          { key: 'a', header: '', render: (b) => <JusgoGuard venueId={b.venue_id} what="this blocked time" banner={false}><span className="inline-flex items-center gap-2">{b.venue_id && <JusgoBadgeIf venueId={b.venue_id} />}<Button variant="danger" className="!py-1" loading={rm.isPending && rm.variables === b.id} onClick={() => window.confirm('Reopen this time for bookings?') && rm.mutate(b.id)}>Unblock</Button></span></JusgoGuard> }]} />}
       </QueryBoundary></div>
   );
+}
+
+/** The JusGo badge, only on a venue managed in JusGo. */
+function JusgoBadgeIf({ venueId }: { venueId: string }) {
+  return useJusgoManaged().isManaged(venueId) ? <JusgoBadge /> : null;
 }

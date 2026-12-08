@@ -13,6 +13,8 @@ import { normalizePhone, phoneCandidates, INDIAN_MOBILE } from '../lib/phone.js'
 import { openSecret, sealSecret } from '../lib/totp.js';
 import { JusgoError, jusgoSignatureValid, type JusgoProfile } from '../lib/jusgo.js';
 import { publicUser } from './auth.js';
+import { logJusgoChange, changeFromWebhook } from '../lib/jusgoBookings.js';
+import { takeJusgoChange } from '../lib/jusgoChanges.js';
 import { BUSINESS_TYPES, EDITABLE } from './ownerApplication.js';
 
 /*
@@ -109,8 +111,15 @@ export async function handleJusgoWebhook(ctx: Ctx, req: Request, res: Response) 
   let body: any; try { body = JSON.parse(raw.toString('utf8')); } catch { return void res.status(400).json({ error: { code: 'bad_json', message: 'Invalid JSON' } }); }
   const delivery = req.get('x-jusgo-delivery') || body.id || '';
   const type = String(body.type ?? body.event_type ?? req.get('x-jusgo-event') ?? '');
+  await logJusgoChange(ctx, 'webhook', type, body);
   if (delivery && (await ctx.db.query('SELECT 1 FROM jusgo_webhook_deliveries WHERE delivery_id=$1', [delivery])).rows[0]) return void res.json({ ok: true, duplicate: true });
-  // only the sign-up events below are used: booking, venue, court and price changes made in JusGo are acknowledged and not applied
+  if (/^(booking|venue|playing_area|pricing)\./.test(type)) { // a change made in JusGo (booking, venue, court or price): applied on PlaynX, once by its event id
+    // JusGo wants its answer within 10 s: a change that takes longer goes on by itself, and one that fails is kept and tried again
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([takeJusgoChange(ctx, changeFromWebhook({ ...body, id: body.id ?? delivery, type })), new Promise((r) => { timer = setTimeout(r, 8000); })]);
+    clearTimeout(timer);
+    return void res.json({ ok: true });
+  }
   const d = body.data ?? {};
   const signup = d.requestId ? (await ctx.db.query('SELECT id FROM jusgo_link_signups WHERE request_id=$1', [String(d.requestId)])).rows[0] : undefined;
   if (type === 'customer.linked' && signup && d.code) await claimAndFetch(ctx, signup.id, String(d.code));
