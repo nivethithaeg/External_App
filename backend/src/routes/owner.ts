@@ -180,7 +180,7 @@ export function ownerRoutes(ctx: Ctx) {
     const wantCover = ch?.fields?.cover_image_id as string | undefined;
     const { cover_image_id: _c, ...ownFields } = (ch?.fields ?? {}) as Record<string, unknown>;
     const sportIds = (await ctx.db.query('SELECT vs.sport_id FROM venue_sports vs JOIN sports sp ON sp.id=vs.sport_id WHERE vs.venue_id=$1 ORDER BY sp.sort_order, sp.name', [v.id])).rows.map((r: any) => r.sport_id);
-    res.json({ venue: { ...v, ...ownFields, sportIds, images: wantCover ? images.rows.map((i: any) => ({ ...i, is_cover: i.id === wantCover })) : images.rows, facilityIds: ch?.facility_ids ?? facilities.rows.map((f: any) => f.facility_id), areas: areas.rows, documents: docs.rows, pendingChange: ch ? { fields: ch.fields, facilityIds: ch.facility_ids, updatedAt: ch.updated_at } : null } });
+    res.json({ venue: { ...v, ...ownFields, sportIds, liveMaxAccuracyM: ctx.cfg.LIVE_MAX_ACCURACY_METERS, images: wantCover ? images.rows.map((i: any) => ({ ...i, is_cover: i.id === wantCover })) : images.rows, facilityIds: ch?.facility_ids ?? facilities.rows.map((f: any) => f.facility_id), areas: areas.rows, documents: docs.rows, pendingChange: ch ? { fields: ch.fields, facilityIds: ch.facility_ids, updatedAt: ch.updated_at } : null } });
   });
 
   r.post('/venues', async (req, res) => {

@@ -11,7 +11,7 @@ type Position = { lat: number; lng: number; accuracy: number };
  * An in-app camera: the owner sees the live picture, the phone's location is read at the same moment, and pressing the button takes the photo.
  * There is no way to choose a file here. The server checks the location against the venue and signs a proof for exactly this photo.
  */
-export function LiveCamera({ venueId, onShot, onClose }: { venueId: string; onShot(s: LiveShot): void; onClose(): void }) {
+export function LiveCamera({ venueId, maxAccuracyM = 150, onShot, onClose }: { venueId: string; /** the server refuses a location rougher than this */ maxAccuracyM?: number; onShot(s: LiveShot): void; onClose(): void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [cam, setCam] = useState<'starting' | 'ready' | string>('starting'); // a string other than the two states is an error message
   const [pos, setPos] = useState<Position | null>(null); const [posErr, setPosErr] = useState('');
@@ -75,8 +75,8 @@ export function LiveCamera({ venueId, onShot, onClose }: { venueId: string; onSh
           </section>)}
         <ul className={`space-y-0.5 text-xs ${shot ? 'hidden' : ''}`} aria-label="Status">
           <li className={cam === 'ready' ? 'text-ok' : 'text-muted'}>{cam === 'ready' ? '✓ Camera ready' : 'Camera: waiting'}</li>
-          <li className={pos ? (pos.accuracy <= 150 ? 'text-ok' : 'text-warn') : posErr ? 'text-danger' : 'text-muted'}>
-            {pos ? `${pos.accuracy <= 150 ? '✓' : '!'} Location found (accurate to about ${Math.round(pos.accuracy)} m)${pos.accuracy > 150 ? '. Too rough: step outside and wait a few seconds' : ''}` : posErr || 'Finding your location…'}</li>
+          <li className={pos ? (pos.accuracy <= maxAccuracyM ? 'text-ok' : 'text-warn') : posErr ? 'text-danger' : 'text-muted'}>
+            {pos ? `${pos.accuracy <= maxAccuracyM ? '✓' : '!'} Location found (accurate to about ${Math.round(pos.accuracy)} m)${pos.accuracy > maxAccuracyM ? '. Too rough: step outside and wait a few seconds' : ''}` : posErr || 'Finding your location…'}</li>
         </ul>
         {err && !shot && <p role="alert" className="rounded-lg bg-danger/10 p-2 text-danger">{err}</p>}
         {!shot && <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>

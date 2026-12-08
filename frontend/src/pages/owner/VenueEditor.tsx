@@ -383,7 +383,7 @@ export function AreaModal({ venue, area, sports: allSports, onClose, onSaved }: 
           <label className={`btn-ghost cursor-pointer !py-1.5 text-sm ${savedPhotos.length + shots.length + files.length >= 10 ? 'pointer-events-none opacity-50' : ''}`}>⬆ Upload photos<input type="file" hidden multiple accept="image/jpeg,image/png,image/webp" aria-label="Upload area photos" onChange={(e) => { const picked = Array.from(e.target.files ?? []); e.target.value = ''; setPhotoErr(''); setErr(''); const bad = picked.find((x) => !['image/jpeg', 'image/png', 'image/webp'].includes(x.type) || x.size > 8 * 1024 * 1024); if (bad) return setPhotoErr(`${bad.name}: use a JPG, PNG or WebP up to 8 MB.`); setFiles((all) => [...all, ...picked].slice(0, Math.max(0, 10 - savedPhotos.length - shots.length))); }} /></label>
           {photoErr && <p role="alert" className="text-xs text-danger">{photoErr}</p>}
         </fieldset>
-        {camOpen && <LiveCamera venueId={venue.id} onClose={() => setCamOpen(false)} onShot={(x) => { setShots((all) => [...all, x]); setErr(''); setCamOpen(false); }} />}
+        {camOpen && <LiveCamera venueId={venue.id} maxAccuracyM={venue.liveMaxAccuracyM} onClose={() => setCamOpen(false)} onShot={(x) => { setShots((all) => [...all, x]); setErr(''); setCamOpen(false); }} />}
         {err && <p role="alert" className="text-sm text-danger">{err}</p>}
         <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" loading={save.isPending}>Save</Button></div>
       </form>

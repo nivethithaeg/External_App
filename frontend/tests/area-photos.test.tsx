@@ -150,6 +150,14 @@ describe('live photos in the playing area form', () => {
     expect(within(screen.getByRole('dialog', { name: 'Take a live photo' })).getByRole('button', { name: '📷 Take photo' })).toBeDisabled();
   });
 
+  it('does not warn about a location the server accepts', async () => {
+    position = { latitude: 12.97, longitude: 77.59, accuracy: 183 };
+    const dlg = await openNew(venue({ liveMaxAccuracyM: 300 }));
+    await userEvent.click(within(dlg).getByRole('button', { name: '📷 Take live photo' }));
+    const cam = await screen.findByRole('dialog', { name: 'Take a live photo' });
+    expect(await within(cam).findByText(/✓ Location found .accurate to about 183 m/)).toBeInTheDocument(); expect(cam).not.toHaveTextContent('Too rough');
+  });
+
   it('warns when the location is too rough, and shows the server\'s refusal without adding the photo', async () => {
     position = { latitude: 12.97, longitude: 77.59, accuracy: 900 };
     liveReply = refusal('location_inaccurate', 'Your location is only accurate to about 900 m. Step outside onto the turf, turn on precise location (GPS), wait a few seconds and take the photo again.');
