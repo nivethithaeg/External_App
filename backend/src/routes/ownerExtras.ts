@@ -76,7 +76,7 @@ export function ownerExtraRoutes(ctx: Ctx) {
       const gone = `deleted+${id}@deleted.invalid`;
       await q.query(`UPDATE venues SET status='suspended' WHERE owner_id=$1`, [id]);
       await q.query(`UPDATE users SET is_active=false WHERE id IN (SELECT staff_id FROM owner_staff WHERE owner_id=$1)`, [id]);
-      await q.query(`UPDATE users SET is_active=false, email=$2, phone=NULL, full_name='Closed account', token_version=token_version+1, updated_at=now() WHERE id=$1`, [id, gone]);
+      await q.query(`UPDATE users SET is_active=false, email=$2, phone=NULL, jusgo_user_id=NULL, full_name='Closed account', token_version=token_version+1, updated_at=now() WHERE id=$1`, [id, gone]);
       await q.query(`UPDATE owner_profiles SET upi_id=NULL, alternate_phone=NULL, business_phone=NULL, dob=NULL, partners='[]'::jsonb WHERE user_id=$1`, [id]);
       await audit(q, req, 'user.account_closed', 'user', id, { reason: b.reason ?? null, note: b.note ?? null }, id);
     });

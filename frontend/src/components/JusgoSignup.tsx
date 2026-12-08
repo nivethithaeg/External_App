@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, apiError, setToken } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { Button, Input } from './ui';
+import { Button, Input, PasswordInput } from './ui';
 import { TermsCheckbox } from './TermsCheckbox';
 
 /*
@@ -182,8 +182,8 @@ function Review({ s, busy, error, onFinish, onCancel }: { s: Signup; busy: boole
         {s.existingAccount
           ? <p className="rounded-xl bg-brand/10 px-3 py-2 text-sm">This email already has a PlaynX account. We'll link your JusGo details to it instead of making a new one.</p>
           : <>
-            <Input mandatory label="Create a PlaynX password" type="password" autoComplete="new-password" value={pw.password} onChange={(e) => setPw({ ...pw, password: e.target.value })} error={errs.password} />
-            <Input mandatory label="Confirm password" type="password" autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} error={errs.confirm} />
+            <PasswordInput mandatory label="Create a PlaynX password" autoComplete="new-password" value={pw.password} onChange={(e) => setPw({ ...pw, password: e.target.value })} error={errs.password} />
+            <PasswordInput mandatory label="Confirm password" autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} error={errs.confirm} />
             <TermsCheckbox checked={pw.terms} onChange={(v) => setPw({ ...pw, terms: v })} error={errs.terms} />
           </>}
         {error && <Err>{error}</Err>}

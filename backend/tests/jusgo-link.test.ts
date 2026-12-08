@@ -67,6 +67,18 @@ describe('JusGo webhook signature', () => {
 });
 
 describe('sign up with JusGo details', () => {
+  it('after deleting the account, the same email and JusGo account can sign up again from the start', async () => {
+    const email = `${uniq('jg')}@test.dev`; const p = profile(email, { documents: [] });
+    const signUp = async () => {
+      const { id, h, requestId } = await startLink(email); env.jusgo.profiles.set(email, p); env.jusgo.approve(requestId);
+      expect((await poll(id, h)).status).toBe('fetched');
+      return (await request(env.app).post(`/api/auth/jusgo-link/${id}/complete`).set(h).send({ password: 'Passw0rd1', acceptTerms: true }).expect(201)).body;
+    };
+    const first = await signUp();
+    await request(env.app).post('/api/owner/account/close').set({ Authorization: `Bearer ${first.token}` }).send({ confirm: 'DELETE' }).expect(200);
+    expect((await signUp()).user.id).not.toBe(first.user.id);
+  });
+
   it('when JusGo cannot be reached after the right code, the same code works again instead of "Incorrect code"', async () => {
     const email = `${uniq('jg')}@test.dev`; const real = env.ctx.jusgo!.requestLink; const code = async (h: any, id: string, c: string) => request(env.app).post(`/api/auth/jusgo-link/${id}/otp/verify`).set(h).send({ code: c });
     const s = (await request(env.app).post('/api/auth/jusgo-link').send({ email, ownerCode: 'JGO-7X9QVZ' }).expect(201)).body; const h = { 'X-Link-Token': s.token }; const c = otpOf(email);
