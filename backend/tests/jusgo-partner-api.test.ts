@@ -227,6 +227,7 @@ describe('details', () => {
     env.jusgo.catalog.venues = [{ id: 'v', externalId: f.venue.id, name: 'Green Arena', playingAreas: [{ id: 'pa-real', externalId: f.area.id, name: 'Turf A' }] }];
     await reconcileJusgoAvailability(env.ctx); env.jusgo.catalog.venues = [];
     expect((await env.db.query('SELECT jusgo_court_id AS c FROM jusgo_area_links WHERE area_id=$1', [f.area.id])).rows).toEqual([{ c: 'pa-real' }]);
+    expect((await request(env.app).get('/api/playnx/status').expect(200)).body.jusgo.shared).toMatchObject({ venues: 1, venuesPaired: 1, courts: 1, courtsPaired: 1, courtsWithUnknownId: 0, courtsPriced: 0 });
     const list = (await request(env.app).get('/api/playnx/playing-areas').expect(200)).body.playingAreas;
     expect(list).toContainEqual(expect.objectContaining({ id: f.area.id, venueId: f.venue.id }));
   });

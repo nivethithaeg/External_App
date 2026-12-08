@@ -1,6 +1,6 @@
 import type { Ctx } from '../types.js';
 import type { JusgoChange } from './jusgo.js';
-import { applyJusgoChange, type ApplyResult } from './jusgoBookings.js';
+import { applyJusgoChange, jusgoInboundStatus, type ApplyResult } from './jusgoBookings.js';
 
 /*
  * One change from JusGo, saved and answered for: the venue owner sees in JusGo whether PlaynX saved it (POST /v1/changes/applied, R28). A
@@ -18,10 +18,12 @@ async function answer(ctx: Ctx, eventId: string, status: 'applied' | 'failed', m
 export async function takeJusgoChange(ctx: Ctx, c: JusgoChange): Promise<ApplyResult | 'failed'> {
   try {
     const out = await applyJusgoChange(ctx, c);
+    if (out !== 'duplicate') jusgoInboundStatus.lastChange = { at: new Date().toISOString(), type: String(c?.type ?? ''), result: out };
     if (out !== 'duplicate' && c?.eventId) await answer(ctx, c.eventId, MESSAGE[out] ? 'failed' : 'applied', MESSAGE[out] ?? null);
     return out;
   } catch (e: any) {
     console.error('[jusgo] change failed, will be tried again', c?.eventId, e);
+    jusgoInboundStatus.lastChange = { at: new Date().toISOString(), type: String(c?.type ?? ''), result: 'failed' };
     if (!c?.eventId) return 'failed';
     await ctx.db.query(`INSERT INTO jusgo_failed_changes (event_id, change, last_error, next_try_at) VALUES ($1,$2,$3, now() + interval '30 seconds')
        ON CONFLICT (event_id) DO UPDATE SET last_error=EXCLUDED.last_error`, [c.eventId, JSON.stringify(c), String(e?.message ?? e).slice(0, 300)]);

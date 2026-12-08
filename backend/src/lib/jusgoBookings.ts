@@ -198,7 +198,10 @@ export async function logJusgoChange(ctx: Ctx, source: 'webhook' | 'poll', type:
 }
 
 /** What the owner's JusGo sync page shows: is the JusGo -> PlaynX side running, and when did it last work. */
-export const jusgoInboundStatus = { lastPollAt: null as string | null, lastChanges: 0, lastReconcileAt: null as string | null, lastError: null as string | null, lastErrorAt: null as string | null };
+export const jusgoInboundStatus = { lastPollAt: null as string | null, lastChanges: 0, lastReconcileAt: null as string | null, lastError: null as string | null, lastErrorAt: null as string | null,
+  /** what JusGo shares with this key at the last minute check, and how much of it is a PlaynX venue or playing area: counts only */
+  shared: null as null | { venues: number; venuesPaired: number; courts: number; courtsPaired: number; courtsWithUnknownId: number; courtsPriced: number },
+  lastChange: null as null | { at: string; type: string; result: string } };
 const failed = (e: any) => { failures++; jusgoInboundStatus.lastError = `${e?.code ?? ''} ${e?.message ?? e}`.trim(); jusgoInboundStatus.lastErrorAt = new Date().toISOString(); };
 
 /** Read every change JusGo has for us and apply it. Returns how many changes came. Safe to call often: one run at a time. */
@@ -279,6 +282,16 @@ export async function refreshCourtBusy(ctx: Ctx, areaId: string, now = false): P
   clearTimeout(timer);
 }
 
+async function countShared(ctx: Ctx, venues: any[]) {
+  const courts = venues.flatMap((v) => v.playingAreas ?? []);
+  const ids = async (table: 'venues' | 'playing_areas', list: unknown[]) => new Set((await ctx.db.query(`SELECT id::text AS id FROM ${table} WHERE id::text = ANY($1)`, [list.filter(isUuid)])).rows.map((r: any) => r.id as string));
+  const ours = await ids('venues', venues.map((v) => v.externalId));
+  const resolved = await Promise.all(courts.map((c) => resolveArea(ctx.db, c.externalId, c.id)));
+  const areas = await ids('playing_areas', resolved);
+  return { venues: venues.length, venuesPaired: venues.filter((v) => ours.has(v.externalId)).length, courts: courts.length, courtsPaired: resolved.filter((id) => id && areas.has(id)).length,
+    courtsWithUnknownId: courts.filter((c, i) => c.externalId && !(resolved[i] && areas.has(resolved[i]!))).length, courtsPriced: courts.filter((c) => Number(c.pricing?.pricePerHour) > 0).length };
+}
+
 let reconciling = false;
 export async function reconcileJusgoAvailability(ctx: Ctx, days = 30): Promise<number> {
   if (reconciling || !ctx.jusgo?.configured) return 0;
@@ -289,6 +302,7 @@ export async function reconcileJusgoAvailability(ctx: Ctx, days = 30): Promise<n
     try { await extendJusgoWeeklyBlocks(ctx); } catch (e) { console.error('[jusgo] weekly blocks not extended', e); }
     const { venues } = await ctx.jusgo.venues();
     try { await applyJusgoCatalog(ctx, venues ?? []); } catch (e) { console.error('[jusgo] details update failed', e); } // details first, so a court switched on/off is right
+    jusgoInboundStatus.shared = await countShared(ctx, venues ?? []);
     try { await pushJusgoCatalog(ctx); } catch (e) { console.error('[jusgo] catalog not sent', e); }
     for (const v of venues ?? []) for (const court of v.playingAreas ?? []) {
       const areaId = await resolveArea(ctx.db, court.externalId, court.id);
