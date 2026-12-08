@@ -222,6 +222,14 @@ describe('JusGo documents', () => {
     expect(v.profile.missingDocuments.sort()).toEqual(['PROFILE_PHOTO', 'SELF_VERIFICATION']); // one failed, one had no link
   });
 
+  it('the sign-up calls use the sign-in key and everything else the usual key; without a sign-in key, the usual one', async () => {
+    const { createJusgoClient } = await import('../src/lib/jusgo.js');
+    const real = globalThis.fetch; let seen: string[] = [];
+    globalThis.fetch = (async (_u: any, o: any) => { seen.push(o.headers['X-Api-Key']); return new Response('{"changes":[],"profile":{}}'); }) as any;
+    const all = async (k?: string) => { seen = []; const c = createJusgoClient({ JUSGO_API_URL: 'https://api.jusgo.test', JUSGO_API_KEY: 'main', JUSGO_SIGNIN_API_KEY: k }); await c.requestLink('a@b.in', 'JGO-7X9QVZ'); await c.linkStatus('r'); await c.fetchProfile('r', 'c'); await c.changes(); return seen; };
+    try { expect(await all('signin')).toEqual(['signin', 'signin', 'signin', 'main']); expect(await all('')).toEqual(['main', 'main', 'main', 'main']); } finally { globalThis.fetch = real; }
+  });
+
   it('the real client resolves relative links against JusGo, retries network errors and never logs the signed link', async () => {
     const { createJusgoClient } = await import('../src/lib/jusgo.js');
     const c = createJusgoClient({ JUSGO_API_URL: 'https://api.jusgo.test/functions/v1/partner-api', JUSGO_API_KEY: 'jsg_test_a.b' });

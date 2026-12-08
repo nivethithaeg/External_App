@@ -134,7 +134,7 @@ export function jusgoLinkRoutes(ctx: Ctx) {
   const r = Router();
   const rounds = ctx.cfg.NODE_ENV === 'test' ? 4 : 12;
   const now = () => ctx.now();
-  const ready = () => { if (!ctx.jusgo?.configured) throw new HttpError(503, 'Signing up with JusGo is not available right now. Please sign up normally.', 'jusgo_not_configured'); };
+  const ready = () => { if (!ctx.jusgo?.configured && !(ctx.jusgo && ctx.cfg.JUSGO_SIGNIN_API_KEY)) throw new HttpError(503, 'Signing up with JusGo is not available right now. Please sign up normally.', 'jusgo_not_configured'); };
 
   async function load(req: Request) {
     const id = parse(z.uuid(), req.params.id); const token = String(req.get('x-link-token') ?? '');

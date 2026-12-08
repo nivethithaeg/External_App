@@ -103,7 +103,7 @@ export function partnerSyncRoutes(ctx: Ctx) {
   r.get('/status', (_req, res) => {
     let host = ''; try { host = new URL(ctx.cfg.JUSGO_API_URL).host; } catch { /* not a URL */ }
     const k = ctx.cfg.JUSGO_API_KEY;
-    res.json({ jusgo: { keySet: !!k, keyKind: k.startsWith('jsg_live_') ? 'live' : k.startsWith('jsg_test_') ? 'sandbox' : k ? 'other' : 'none',
+    res.json({ jusgo: { signinKeySet: !!ctx.cfg.JUSGO_SIGNIN_API_KEY, keySet: !!k, keyKind: k.startsWith('jsg_live_') ? 'live' : k.startsWith('jsg_test_') ? 'sandbox' : k ? 'other' : 'none',
       apiHost: host, pollSeconds: Number(process.env.JUSGO_POLL_SECONDS ?? 2), ...jusgoInboundStatus } });
   });
   r.use(async (req: any, _res, next) => {

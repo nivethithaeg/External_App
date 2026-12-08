@@ -66,13 +66,13 @@ export interface JusgoChange {
     external_playing_area_id?: string | null } | null;
 }
 
-export function createJusgoClient(cfg: Pick<Config, 'JUSGO_API_URL' | 'JUSGO_API_KEY'>): JusgoClient {
+export function createJusgoClient(cfg: Pick<Config, 'JUSGO_API_URL' | 'JUSGO_API_KEY'> & Partial<Pick<Config, 'JUSGO_SIGNIN_API_KEY'>>): JusgoClient {
   const base = cfg.JUSGO_API_URL.replace(/\/+$/, '');
-  const call = async <T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, timeoutMs = 15_000): Promise<T> => {
-    if (!cfg.JUSGO_API_KEY) throw new JusgoError(503, 'NOT_CONFIGURED', 'JusGo is not set up on this server');
+  const call = async <T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, timeoutMs = 15_000, key = cfg.JUSGO_API_KEY): Promise<T> => {
+    if (!key) throw new JusgoError(503, 'NOT_CONFIGURED', 'JusGo is not set up on this server');
     let res: Response;
     try {
-      res = await fetch(`${base}${path}`, { method, headers: { 'X-Api-Key': cfg.JUSGO_API_KEY, 'Content-Type': 'application/json', Accept: 'application/json' },
+      res = await fetch(`${base}${path}`, { method, headers: { 'X-Api-Key': key, 'Content-Type': 'application/json', Accept: 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
     } catch (e) { throw new JusgoError(502, 'NETWORK', `JusGo could not be reached: ${(e as Error).message}`); }
     const text = await res.text();
@@ -80,11 +80,12 @@ export function createJusgoClient(cfg: Pick<Config, 'JUSGO_API_URL' | 'JUSGO_API
     if (!res.ok) throw new JusgoError(res.status, json?.error?.code ?? `HTTP_${res.status}`, json?.error?.message ?? `JusGo answered ${res.status}`);
     return json as T;
   };
+  const signin = cfg.JUSGO_SIGNIN_API_KEY || cfg.JUSGO_API_KEY; // the customer-link calls have their own key
   return {
     configured: !!cfg.JUSGO_API_KEY,
-    requestLink: (email, ownerCode) => call('POST', '/v1/customer-link-request', ownerCode ? { email, ownerCode } : { email }),
-    linkStatus: (requestId) => call('GET', `/v1/customer-link-status?requestId=${encodeURIComponent(requestId)}`),
-    fetchProfile: async (requestId, code) => (await call<{ profile: JusgoProfile }>('POST', '/v1/customer-link-fetch', { requestId, code })).profile,
+    requestLink: (email, ownerCode) => call('POST', '/v1/customer-link-request', ownerCode ? { email, ownerCode } : { email }, undefined, signin),
+    linkStatus: (requestId) => call('GET', `/v1/customer-link-status?requestId=${encodeURIComponent(requestId)}`, undefined, undefined, signin),
+    fetchProfile: async (requestId, code) => (await call<{ profile: JusgoProfile }>('POST', '/v1/customer-link-fetch', { requestId, code }, undefined, signin)).profile,
     changes: (limit = 200, again) => call('GET', `/v1/changes?limit=${limit}${again?.after ? `&after=${encodeURIComponent(again.after)}` : again?.since ? `&since=${encodeURIComponent(again.since)}` : ''}`),
     applied: (results) => call('POST', '/v1/changes/applied', { results }),
     createBooking: (body, timeoutMs) => call('POST', '/v1/bookings', body, timeoutMs),
