@@ -73,7 +73,11 @@ describe('venues linked with JusGo are changed in JusGo only', () => {
     const photo = (query: string, areaId: string) => request(env.app).post(`/api/owner/venues/${f.venue.id}/media${query}`).set(own).field('areaId', areaId).attach('file', Buffer.from('x'), { filename: 'a.jpg', contentType: 'image/jpeg' });
     expect((await photo(`?areaId=${b.id}`, b.id)).body.error?.code).not.toBe('managed_in_jusgo');
     expect((await photo(`?areaId=${b.id}`, f.area.id)).body.error.code).toBe('validation_error');
-    locked(await photo(`?areaId=${f.area.id}`, f.area.id));
+    // photos of an area JusGo manages may be added and removed too; the venue's own photos may not
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 1)]);
+    const m = (await request(env.app).post(`/api/owner/venues/${f.venue.id}/media?areaId=${f.area.id}`).set(own).field('areaId', f.area.id).attach('file', jpg, { filename: 'a.jpg', contentType: 'image/jpeg' }).expect(201)).body.media;
+    await request(env.app).delete(`/api/owner/media/${m.id}`).set(own).expect(204);
+    locked(await photo('', f.area.id));
     await env.db.query('INSERT INTO jusgo_area_links (jusgo_court_id, area_id) VALUES ($1,$2)', ['pa-b', b.id]); // connected in JusGo
     locked(await price(b.id));
   });

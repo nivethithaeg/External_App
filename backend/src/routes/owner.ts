@@ -517,6 +517,7 @@ export function ownerRoutes(ctx: Ctx) {
     isActive: z.boolean().default(true),
     environment: z.enum(['indoor', 'outdoor']).optional(), roofType: z.enum(['open', 'closed', 'covered', 'retractable']).optional(), turfShape: z.enum(['round', 'rectangle']).optional(), advanceBookingDays: z.number().int().min(1).max(365).optional(), instantBooking: z.boolean().optional(),
   });
+  const areaJson = (req: any): unknown => { if (!req.file) return req.body; try { return JSON.parse(req.body.data); } catch { throw badRequest('The playing area details are missing', 'validation_error'); } };
   /** Once a venue has chosen its sports, its playing areas can only offer those. */
   async function assertVenueSports(q: any, venueId: string, sportIds: number[]) {
     const has = (await q.query('SELECT sport_id FROM venue_sports WHERE venue_id=$1', [venueId])).rows.map((r: any) => r.sport_id);
@@ -527,11 +528,19 @@ export function ownerRoutes(ctx: Ctx) {
     const ins = await q.query(`INSERT INTO playing_area_sports (playing_area_id, sport_id) SELECT $1, s.id FROM sports s WHERE s.id = ANY($2)`, [areaId, sportIds]);
     if (ins.rowCount !== new Set(sportIds).size) throw badRequest('One or more sports do not exist', 'bad_sport');
   }
-  r.post('/venues/:id/areas', async (req, res) => {
+  /** A new playing area with its live photo (a form: `data` is the area as JSON, then `proof` and `file`): both are saved or neither, so no area reaches the admin without one. */
+  r.post('/venues/:id/areas', upload.single('file'), async (req, res) => {
     const v = await ownVenue(parse(z.uuid(), req.params.id), uid(req));
     unlocked(v);
     if (!isLiveVenue(v)) throw conflict('PlaynX must approve this venue before you can add playing areas', 'venue_not_approved');
-    const b = parse(areaSchema.extend({ defaultPrice: z.number().gt(0, 'Enter a default price above ₹0').max(100000).optional() }), req.body);
+    const b = parse(areaSchema.extend({ defaultPrice: z.number().gt(0, 'Enter a default price above ₹0').max(100000).optional() }), areaJson(req));
+    if (!req.file && ctx.cfg.REQUIRE_NEW_AREA_PHOTO === 'true') throw badRequest('Take a live photo of the playing area at the turf. It is required: it records where the photo was taken.', 'area_photo_required');
+    const f = req.file ? checkedFile(req.file, ['image/jpeg', 'image/png', 'image/webp']) : null;
+    const geo = f ? readProof(v, uid(req), f.buffer, req.body.proof) : null;
+    const count = f ? (await ctx.db.query('SELECT count(*)::int AS n FROM venue_images WHERE venue_id=$1', [v.id])).rows[0].n : 0;
+    if (count >= 30) throw badRequest('A venue can have at most 30 media files', 'too_many_files');
+    await assertVenueSports(ctx.db, v.id, b.sportIds); // checked before the photo is stored
+    const photoUrl = f ? await ctx.storage.upload(`venues/${v.id}`, '', f.buffer, f.type) : null;
     const a = await ctx.db.tx(async (q) => {
       const a = (await q.query(
         `INSERT INTO playing_areas (venue_id, name, surface, capacity, slot_minutes, min_duration_minutes, max_duration_minutes, is_active, environment, roof_type, advance_booking_days, instant_booking, approval_status, turf_shape, added_on_playnx) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$13, EXISTS (SELECT 1 FROM owner_sync_keys WHERE owner_id=$14)) RETURNING *`,
@@ -540,6 +549,7 @@ export function ownerRoutes(ctx: Ctx) {
       await saveSports(q, a.id, b.sportIds);
       // the default price: every slot without its own price costs this (slot-wise prices set later take priority)
       if (b.defaultPrice) await q.query(`INSERT INTO pricing_rules (area_id, sport_id, day_type, day_of_week, start_time, end_time, price_per_hour) VALUES ($1,NULL,'all',NULL,'00:00','24:00',$2)`, [a.id, b.defaultPrice]);
+      if (photoUrl && geo) await q.query(`INSERT INTO venue_images (venue_id, url, kind, is_cover, sort_order, is_pending, area_id, geo_lat, geo_lng, geo_distance_m, geo_address) VALUES ($1,$2,'image',false,$3,false,$4,$5,$6,$7,$8)`, [v.id, photoUrl, count, a.id, geo.lat, geo.lng, geo.distanceM, geo.address]);
       return a;
     });
     await ctx.notifier.notifyAdmins('venues', { title: 'Playing area awaiting approval', body: `${req.user!.fullName} added "${a.name}" to "${v.name}". Review it before customers can book it.`, type: 'admin_area_created', email: true, data: { link: '/admin/area-approvals' } });

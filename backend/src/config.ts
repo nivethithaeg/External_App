@@ -31,6 +31,8 @@ const schema = z.object({
   REQUIRE_LIVE_AREA_PHOTOS: z.string().default('false'),
   // JusGo's Add venue form needs a geo-tagged video recorded at the venue before it can be sent for approval. 'false' skips the check (development without a phone).
   REQUIRE_VENUE_GEO_VIDEO: z.string().default('true'),
+  // A new playing area is created together with a live photo of it, or not at all. 'false' lets one be created without (tests, development without a camera).
+  REQUIRE_NEW_AREA_PHOTO: z.string().default('true'),
   LIVE_PROOF_MAX_MINUTES: z.coerce.number().int().min(1).max(240).default(60),
   LIVE_MAX_ACCURACY_METERS: z.coerce.number().int().min(10).max(2000).default(150),
   // Looks up the street address of a live photo's location. Empty turns it off. Only the latitude and longitude are sent.

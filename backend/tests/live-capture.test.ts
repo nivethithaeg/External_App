@@ -153,3 +153,21 @@ describe('the address of where the photo was taken', () => {
     } finally { g.restore(); }
   });
 });
+
+describe('a new playing area and its live photo', () => {
+  it('are saved together or not at all', async () => {
+    const e = await setup({ REQUIRE_NEW_AREA_PHOTO: 'true' }); const admin = await createAdmin(e); const o = await registerUser(e, 'owner'); await approveOwner(e, admin, o);
+    const v = (await request(e.app).post('/api/owner/venues').set(o.auth).send({ name: 'Live Arena', address: '12 Park Road, Indiranagar', city: 'Bengaluru', pincode: '560038', ...HERE }).expect(201)).body.venue;
+    await e.db.query(`UPDATE venues SET status='ready' WHERE id=$1`, [v.id]);
+    const sport = (await request(e.app).get('/api/sports')).body.sports[0]; const body = { name: 'Turf A', sportIds: [sport.id], defaultPrice: 500 };
+    const areas = async () => (await e.db.query('SELECT count(*)::int AS n FROM playing_areas WHERE venue_id=$1', [v.id])).rows[0].n;
+    expect((await request(e.app).post(`/api/owner/venues/${v.id}/areas`).set(o.auth).send(body).expect(400)).body.error.code).toBe('area_photo_required');
+    const make = (proof: string, file: Buffer) => request(e.app).post(`/api/owner/venues/${v.id}/areas`).set(o.auth).field('data', JSON.stringify(body)).field('proof', proof).attach('file', file, { filename: 'p.jpg', contentType: 'image/jpeg' });
+    const proof = (await check(o, v.id, jpeg(21), undefined, e).expect(200)).body.proof;
+    await make('nonsense', jpeg(21)).expect(400); await make(proof, jpeg(22)).expect(400); // no proof, or another photo's
+    expect(await areas()).toBe(0);
+    const a = (await make(proof, jpeg(21)).expect(201)).body.area;
+    expect((await e.db.query('SELECT geo_lat, is_pending FROM venue_images WHERE area_id=$1', [a.id])).rows).toEqual([{ geo_lat: expect.anything(), is_pending: false }]);
+    expect(a.approval_status).toBe('pending');
+  });
+});

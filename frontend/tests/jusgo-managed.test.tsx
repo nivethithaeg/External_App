@@ -45,6 +45,21 @@ describe('JusGo-managed venues (Partner API, "Show the JusGo notice in your app"
     await userEvent.click(screen.getByRole('button', { name: '+ Add area' })); expect(await screen.findByRole('dialog', { name: 'Add playing area' })).toBeInTheDocument();
   });
 
+  it('an area connected in JusGo: only its photos can be changed here, and saving sends nothing but the photo', async () => {
+    vi.mocked(api.get).mockImplementation(async (u: string) => (u.includes('jusgo-managed') ? { linked: true, venueIds: ['v1'], openAreaIds: [] } : u === '/sports' ? { sports: [] } : { bookings: [] }) as any);
+    const sent = vi.spyOn(api.api, 'post').mockResolvedValue({ data: {} } as any); const put = vi.spyOn(api.api, 'put');
+    wrap(<MemoryRouter><ToastProvider><AreasTab venue={{ id: 'v1', name: 'Arena', status: 'approved', images: [], areas: [{ id: 'old', name: 'Area 2', is_active: true, sport_ids: [], slot_minutes: 60, min_duration_minutes: 60, max_duration_minutes: 180, availability: [], pricing: [], approval_status: 'approved' }] }} /></ToastProvider></MemoryRouter>);
+    await screen.findByText(/read only here/);
+    await userEvent.click(screen.getByRole('button', { name: '+ Add photos' }));
+    expect(await screen.findByRole('dialog', { name: 'Photos of Area 2' })).toBeInTheDocument(); expect(screen.queryByLabelText(/^Playing area name/)).toBeNull();
+    URL.createObjectURL = () => 'blob:x'; URL.revokeObjectURL = () => {};
+    await userEvent.upload(screen.getByLabelText('Upload area photos'), new File([new Uint8Array(50)], 'pitch.png', { type: 'image/png' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+    expect(sent.mock.calls[0][0]).toBe('/owner/venues/v1/media?areaId=old'); expect(put).not.toHaveBeenCalled();
+    sent.mockRestore(); put.mockRestore();
+  });
+
   it('a venue not managed in JusGo is edited as usual', async () => {
     const edit = vi.fn();
     wrap(<JusgoGuard venueId="v2" what="the price"><button onClick={edit}>Edit price</button></JusgoGuard>);

@@ -15,6 +15,7 @@ import { AreasTab } from '../src/pages/owner/VenueEditor';
 import { BookingWidget } from '../src/components/BookingWidget';
 
 const calls: { method: string; url: string; body?: any }[] = [];
+let areaRefused: Error | null = null; let photoRefused: Error | null = null;
 const liveChecks: Record<string, any>[] = []; let liveReply: any;
 let position: { latitude: number; longitude: number; accuracy: number } | null; let geoError: { code: number } | null; let stopped: number; let cameraError: Error | null;
 const wrap = (ui: React.ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ToastProvider><MemoryRouter><AuthProvider>{ui}</AuthProvider></MemoryRouter></ToastProvider></QueryClientProvider>);
@@ -22,7 +23,7 @@ const venue = (over: any = {}) => ({ id: 'v1', name: 'Turf 1', status: 'ready', 
 const refusal = (code: string, message: string) => Object.assign(new Error(code), { response: { data: { error: { code, message } } } });
 
 beforeEach(() => {
-  vi.clearAllMocks(); calls.length = 0; localStorage.clear(); liveChecks.length = 0; stopped = 0; cameraError = null; geoError = null;
+  vi.clearAllMocks(); areaRefused = null; photoRefused = null; calls.length = 0; localStorage.clear(); liveChecks.length = 0; stopped = 0; cameraError = null; geoError = null;
   position = { latitude: 12.9717, longitude: 77.5947, accuracy: 10 };
   URL.createObjectURL = () => 'blob:preview'; URL.revokeObjectURL = () => {}; // jsdom has neither
   // the camera, the phone's location and the canvas that a real phone provides
@@ -39,6 +40,8 @@ beforeEach(() => {
   liveReply = { data: { ok: true, proof: 'proof-1', lat: 12.9717, lng: 77.5947, address: '12, Park Road, Indiranagar, Bengaluru, Karnataka, 560038, India', distanceM: 40, accuracyM: 10, maxMeters: 500 } };
   vi.spyOn(api.api, 'post').mockImplementation((async (url: string, body: FormData) => {
     if (url.endsWith('/live-check')) { liveChecks.push(Object.fromEntries([...body.entries()].map(([k, v]) => [k, v instanceof File ? v.name : v]))); if (liveReply instanceof Error) throw liveReply; return liveReply; }
+    if (url.endsWith('/areas')) { if (areaRefused) throw areaRefused; const p = Object.fromEntries([...body.entries()]) as any; calls.push({ method: 'POST', url, body: { ...JSON.parse(p.data), proof: p.proof, file: p.file.name } }); return { data: { area: { id: 'a9' } } }; }
+    if (url.includes('/media?') && photoRefused) throw photoRefused;
     calls.push({ method: 'UPLOAD', url, body: Object.fromEntries([...body.entries()].map(([k, v]) => [k, v instanceof File ? v.name : v])) }); return { data: {} };
   }) as any);
 });
@@ -193,8 +196,8 @@ describe('live photos in the playing area form', () => {
     await userEvent.upload(within(dlg).getByLabelText('Upload area photos'), new File([new Uint8Array(50)], 'pitch.png', { type: 'image/png' }));
     expect(await within(dlg).findByText('pitch.png')).toBeInTheDocument();
     await userEvent.click(within(dlg).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(calls.filter((c) => c.method === 'UPLOAD')).toHaveLength(2));
-    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['POST /owner/venues/v1/areas', 'UPLOAD /owner/venues/v1/media?areaId=a9', 'UPLOAD /owner/venues/v1/media?areaId=a9']);
+    await waitFor(() => expect(calls.filter((c) => c.method === 'UPLOAD')).toHaveLength(1));
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['POST /owner/venues/v1/areas', 'UPLOAD /owner/venues/v1/media?areaId=a9']);
     expect(liveChecks).toHaveLength(1); // only the live photo was checked; the file was not
   });
 
@@ -216,16 +219,16 @@ describe('live photos in the playing area form', () => {
     expect(await within(dlg).findByText(/notes.pdf: use a JPG, PNG or WebP up to 8 MB/)).toBeInTheDocument();
   });
 
-  it('after the area is created, uploads each live photo with the server\'s proof, and nothing else', async () => {
+  it('the area is created together with the first live photo and its proof; the other live photos follow', async () => {
     const dlg = await openNew(); await fillArea(dlg);
     await takePhoto(dlg); await waitFor(() => expect(within(dlg).queryByAltText('New live photo 1')).not.toBeNull());
     liveReply = { data: { ok: true, proof: 'proof-2', distanceM: 15, accuracyM: 6, maxMeters: 500 } };
     await takePhoto(dlg); await waitFor(() => expect(within(dlg).queryByAltText('New live photo 2')).not.toBeNull());
     await userEvent.click(within(dlg).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(calls.filter((c) => c.method === 'UPLOAD')).toHaveLength(2));
-    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['POST /owner/venues/v1/areas', 'UPLOAD /owner/venues/v1/media?areaId=a9', 'UPLOAD /owner/venues/v1/media?areaId=a9']);
-    expect(calls[1].body).toEqual({ areaId: 'a9', proof: 'proof-1', file: expect.stringMatching(/^live-\d+\.jpg$/) });
-    expect(calls[2].body).toEqual({ areaId: 'a9', proof: 'proof-2', file: expect.stringMatching(/^live-\d+\.jpg$/) });
+    await waitFor(() => expect(calls.filter((c) => c.method === 'UPLOAD')).toHaveLength(1));
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['POST /owner/venues/v1/areas', 'UPLOAD /owner/venues/v1/media?areaId=a9']);
+    expect(calls[0].body).toMatchObject({ name: 'Turf A', proof: 'proof-1', file: expect.stringMatching(/^live-\d+\.jpg$/) });
+    expect(calls[1].body).toEqual({ areaId: 'a9', proof: 'proof-2', file: expect.stringMatching(/^live-\d+\.jpg$/) });
   });
 
   it('a photo can be taken out again before saving', async () => {
@@ -273,10 +276,20 @@ describe('live photos in the playing area form', () => {
     expect(within(await screen.findByRole('dialog')).getByRole('button', { name: '📷 Take live photo' })).toBeDisabled();
   });
 
-  it('says new photos on a live venue wait for approval', async () => {
-    const dlg = await openNew(venue({ status: 'approved' }));
-    await takePhoto(dlg); await waitFor(() => expect(within(dlg).queryByAltText('New live photo 1')).not.toBeNull());
-    expect(within(dlg).getByText(/after PlaynX approves them/)).toBeInTheDocument();
+  it('when the live photo is refused, no area is created and the form stays open with the reason', async () => {
+    areaRefused = refusal('live_proof_expired', 'The live check for this photo expired. Take the photo again.');
+    const dlg = await openNew(); await fillArea(dlg); await takePhoto(dlg);
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Save' }));
+    expect(await within(dlg).findByText(/live check for this photo expired/)).toBeInTheDocument(); expect(calls).toEqual([]);
+  });
+
+  it('when editing, a photo that is not saved is reported in the form, which stays open with the photo', async () => {
+    photoRefused = refusal('x', 'Storage is busy');
+    wrap(<AreasTab venue={venue({ areas: [{ id: 'a1', name: 'Turf A', sport_ids: [1], slot_minutes: 60, min_duration_minutes: 60, max_duration_minutes: 120, environment: 'outdoor', turf_shape: 'rectangle', is_active: true, pricing: [], availability: [] }] })} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const dlg = await screen.findByRole('dialog'); await takePhoto(dlg);
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Save' }));
+    expect(await within(dlg).findByText(/1 photo was not saved: .*Storage is busy/)).toBeInTheDocument(); expect(within(dlg).getByAltText('New live photo 1')).toBeInTheDocument();
   });
 });
 

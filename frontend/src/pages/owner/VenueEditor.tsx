@@ -206,7 +206,7 @@ export function AreasTab({ venue }: { venue: any }) {
             {photos.length ? <PhotoSlider photos={photos} alt={a.name} /> : <div className="pitch-stripes grid h-full place-items-center bg-gradient-to-br from-[#101B5C] via-[#1B2A80] to-[#101B5C] text-4xl" aria-hidden="true">⚽</div>}
             {photos.length > 1 && <span className="pointer-events-none absolute right-3 top-3 rounded-full bg-black/60 px-2.5 py-1 text-xs font-semibold text-white">{photos.length} photos</span>}
             {!a.is_active && <span className="absolute inset-0 grid place-items-center"><span className="rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold text-white">{gone === 'deleted' ? 'Deleted · closed for booking' : gone === 'pending' ? 'Delete requested · closed for booking' : 'Inactive · hidden from customers'}</span></span>}
-            {photos.length === 0 && !gone && <button type="button" onClick={() => setEdit(a)} className="absolute bottom-3 left-3 rounded-full bg-black/60 px-3 py-1 text-xs font-semibold text-white hover:bg-black/80">+ Add photos</button>}
+            {(photos.length === 0 || jusgo.isManaged(venue.id, a.id)) && !gone && <button type="button" data-jusgo-free onClick={() => setEdit(a)} className="absolute bottom-3 left-3 rounded-full bg-black/60 px-3 py-1 text-xs font-semibold text-white hover:bg-black/80">{photos.length ? 'Edit photos' : '+ Add photos'}</button>}
           </div>
           <div className="space-y-3 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2"><h3 className="text-2xl font-bold">{a.name}</h3>{gone === 'pending' && <Badge status="pending">Delete waiting for approval</Badge>}{gone === 'deleted' && <Badge status="rejected">Deleted</Badge>}{!a.is_active && !gone && <Badge status="suspended">Inactive</Badge>}{a.approval_status === 'pending' && <Badge status="pending">Waiting for approval</Badge>}{a.approval_status === 'rejected' && <Badge status="rejected">Rejected</Badge>}</div>
@@ -291,6 +291,7 @@ export function AreaModal({ venue, area, sports: allSports, onClose, onSaved }: 
   // an area can only offer the sports its venue offers (older venues that never chose any can pick from all)
   const sports = venue.sportIds?.length ? allSports.filter((x) => venue.sportIds.includes(x.id)) : allSports;
   const { toast } = useToast();
+  const { isManaged } = useJusgoManaged(); const photosOnly = !!area && isManaged(venue.id, area.id); // JusGo manages the rest of this area: only its photos are changed here
   const [defaultPrice, setDefaultPrice] = useState(''); // asked only when the area is created
   const [f, setF] = useState({ name: area?.name ?? '', surface: area?.surface ?? '', capacity: area?.capacity ?? '', slotMinutes: area?.slot_minutes ?? 60, min: area?.min_duration_minutes ?? 60, max: area?.max_duration_minutes ?? 180, environment: area?.environment ?? '', roofType: area?.roof_type === 'closed' || area?.roof_type === 'covered' || area?.roof_type === 'retractable' ? 'closed' : area?.roof_type ?? '', turfShape: area?.turf_shape ?? '', advanceDays: area?.advance_booking_days ?? '', instant: area?.instant_booking !== false });
   const [sel, setSel] = useState<number[]>(area?.sport_ids ?? []); const [err, setErr] = useState('');
@@ -305,26 +306,33 @@ export function AreaModal({ venue, area, sports: allSports, onClose, onSaved }: 
   const save = useMutation({
     mutationFn: async () => {
       const body = { name: f.name, surface: f.surface || undefined, capacity: f.capacity ? +f.capacity : undefined, slotMinutes: +f.slotMinutes, minDurationMinutes: +f.min, maxDurationMinutes: +f.max, sportIds: sel, ...(f.environment ? { environment: f.environment } : {}), ...(f.environment === 'indoor' && f.roofType ? { roofType: f.roofType } : {}), ...(f.turfShape ? { turfShape: f.turfShape } : {}), ...(f.advanceDays ? { advanceBookingDays: +f.advanceDays } : {}), instantBooking: f.instant };
-      const r: any = area ? await put(`/owner/areas/${area.id}`, body) : await post(`/owner/venues/${venue.id}/areas`, { ...body, defaultPrice: Number(defaultPrice) });
+      let r: any; let rest = shots;
+      if (photosOnly) { /* nothing but photos to save */ }
+      else if (area) await put(`/owner/areas/${area.id}`, body);
+      else { // a new area goes together with its first live photo: if the photo is refused, no area is created
+        const fd = new FormData(); fd.append('data', JSON.stringify({ ...body, defaultPrice: Number(defaultPrice) })); fd.append('proof', shots[0].proof); fd.append('file', shots[0].file);
+        r = (await api.post(`/owner/venues/${venue.id}/areas`, fd, { timeout: 120000 })).data; rest = shots.slice(1);
+      }
       const areaId: string = area?.id ?? r.area.id;
-      const failed: string[] = []; // the area itself is saved first; a photo that fails is reported, not lost silently
-      for (const x of shots) { // the server checks each proof against the exact photo, so nothing but these live photos can be stored
-        try { const fd = new FormData(); fd.append('areaId', areaId); fd.append('proof', x.proof); fd.append('file', x.file); await api.post(`/owner/venues/${venue.id}/media?areaId=${areaId}`, fd, { timeout: 120000 }); }
+      const failed: string[] = []; // a photo that fails is reported, not lost silently
+      for (const x of rest) { // the server checks each proof against the exact photo, so nothing but these live photos can be stored
+        try { const fd = new FormData(); fd.append('areaId', areaId); fd.append('proof', x.proof); fd.append('file', x.file); await api.post(`/owner/venues/${venue.id}/media?areaId=${areaId}`, fd, { timeout: 120000 }); setShots((all) => all.filter((y) => y !== x)); }
         catch (e) { failed.push(`${x.file.name} (${apiError(e)})`); }
       }
       for (const file of files) { // an uploaded photo: just the file, no live location
-        try { const fd = new FormData(); fd.append('areaId', areaId); fd.append('file', file); await api.post(`/owner/venues/${venue.id}/media?areaId=${areaId}`, fd, { timeout: 120000 }); }
+        try { const fd = new FormData(); fd.append('areaId', areaId); fd.append('file', file); await api.post(`/owner/venues/${venue.id}/media?areaId=${areaId}`, fd, { timeout: 120000 }); setFiles((all) => all.filter((y) => y !== file)); }
         catch (e) { failed.push(`${file.name} (${apiError(e)})`); }
       }
       return failed;
     },
-    onSuccess: (failed: string[]) => { onSaved(); onClose(); toast(failed.length ? `Area saved, but ${failed.length} photo${failed.length === 1 ? '' : 's'} could not be added: ${failed.join('; ')}. You can add them by editing the area.` : shots.length ? `Area saved with ${shots.length} live photo${shots.length === 1 ? '' : 's'}` : 'Area saved', failed.length ? 'error' : undefined); },
+    onSuccess: (failed: string[]) => { onSaved(); if (area && failed.length) return setErr(`${failed.length} photo${failed.length === 1 ? ' was' : 's were'} not saved: ${failed.join('; ')}`); onClose(); toast(photosOnly ? 'Photos saved' : failed.length ? `Area saved, but ${failed.length} photo${failed.length === 1 ? '' : 's'} could not be added: ${failed.join('; ')}. You can add them by editing the area.` : shots.length ? `Area saved with ${shots.length} live photo${shots.length === 1 ? '' : 's'}` : 'Area saved', failed.length ? 'error' : undefined); },
     onError: (e) => setErr(apiError(e)),
   });
   const removeSaved = useMutation({ mutationFn: (id: string) => del(`/owner/media/${id}`), onSuccess: () => { onSaved(); toast('Photo removed'); }, onError: (e) => toast(apiError(e), 'error') });
   return (
-    <Modal open onClose={onClose} title={area ? `Edit ${area.name}` : 'Add playing area'}>
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setErr(''); if (!f.name.trim()) return setErr('Enter the playing area name.'); if (!sel.length) return setErr('Choose at least one sport.'); if (!area && !(Number(defaultPrice) > 0 && Number(defaultPrice) <= 100000)) return setErr('Enter the default price (₹ per hour, more than 0).'); if (f.capacity !== '' && !(Number.isInteger(+f.capacity) && +f.capacity >= 1 && +f.capacity <= 100)) return setErr('Enter a number of players between 1 and 100.'); if (!f.environment) return setErr('Please choose Indoor or Outdoor.'); if (f.environment === 'indoor' && !f.roofType) return setErr('Please select a roof type.'); if (!f.turfShape) return setErr(f.environment === 'outdoor' ? 'Please select a ground shape.' : 'Please select a shape.'); if (!area && shots.length === 0) return setErr('Take a live photo of the playing area at the turf. It is required: it records where the photo was taken.'); if (savedPhotos.length + shots.length + files.length === 0) return setErr('Add at least one photo of this playing area: take a live photo or upload one. It is required.'); save.mutate(); }}>
+    <Modal open onClose={onClose} title={photosOnly ? `Photos of ${area.name}` : area ? `Edit ${area.name}` : 'Add playing area'}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setErr(''); if (photosOnly) { if (savedPhotos.length + shots.length + files.length === 0) return setErr('Take a live photo or upload one first.'); if (!shots.length && !files.length) return onClose(); return save.mutate(); } if (!f.name.trim()) return setErr('Enter the playing area name.'); if (!sel.length) return setErr('Choose at least one sport.'); if (!area && !(Number(defaultPrice) > 0 && Number(defaultPrice) <= 100000)) return setErr('Enter the default price (₹ per hour, more than 0).'); if (f.capacity !== '' && !(Number.isInteger(+f.capacity) && +f.capacity >= 1 && +f.capacity <= 100)) return setErr('Enter a number of players between 1 and 100.'); if (!f.environment) return setErr('Please choose Indoor or Outdoor.'); if (f.environment === 'indoor' && !f.roofType) return setErr('Please select a roof type.'); if (!f.turfShape) return setErr(f.environment === 'outdoor' ? 'Please select a ground shape.' : 'Please select a shape.'); if (!area && shots.length === 0) return setErr('Take a live photo of the playing area at the turf. It is required: it records where the photo was taken.'); if (savedPhotos.length + shots.length + files.length === 0) return setErr('Add at least one photo of this playing area: take a live photo or upload one. It is required.'); save.mutate(); }}>
+        {photosOnly ? <p className="rounded-xl border border-[#b5ea2d]/50 bg-[#b5ea2d]/10 p-3 text-sm"><JusgoBadge /> This playing area is managed in JusGo. Only its photos can be changed here.</p> : <>
         <VenueSummary venue={venue} compact /><p className="-mt-2 text-xs text-muted">{area ? 'This area belongs to the venue above.' : 'The new playing area will be created under the venue above.'}</p>
         <Input mandatory label="Playing area name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Enter area name (e.g., Turf 1, Court 2)" />
         {!area && <Input mandatory label="Default price (₹ per hour)" type="number" min={1} inputMode="decimal" value={defaultPrice} onChange={(e) => setDefaultPrice(e.target.value)} placeholder="For example 1000" hint="Every slot costs this unless you set a different price for a particular slot later in Pricing." />}
@@ -345,6 +353,7 @@ export function AreaModal({ venue, area, sports: allSports, onClose, onSaved }: 
         <label className="flex items-start gap-2 rounded-xl border border-line p-3 text-sm"><input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-brand" checked={f.instant} onChange={(e) => setF({ ...f, instant: e.target.checked })} />
           <span><b>Instant booking</b><span className="block text-xs text-muted">{f.instant ? 'Customers book and pay online straight away.' : 'Customers cannot pay online for this area. They are asked to contact the venue, and you book the slot for them under Add offline booking.'}</span></span></label>
         {area && <PriceCheck area={area} sports={sports.filter((x) => sel.includes(x.id))} />}
+        </>}
         <fieldset className="space-y-2" aria-describedby="live-help"><legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted after:ml-1 after:font-bold after:text-danger after:content-['*']">Photos</legend>
           <p id="live-help" className="text-xs text-muted">Take a <b>live photo at the turf</b> with the camera in this app (it records your phone's location): it is required for a new playing area. You can add more photos from your device. Up to 10. JPG, PNG or WebP, up to 8 MB each.</p>
           {(savedPhotos.length > 0 || shots.length > 0 || files.length > 0) && (
@@ -369,12 +378,12 @@ export function AreaModal({ venue, area, sports: allSports, onClose, onSaved }: 
                   <p className="min-w-0 flex-1 truncate pr-5 text-xs">{x.file.name}<span className="block text-muted">Uploaded from your device</span></p>
                   <button type="button" aria-label={`Remove photo ${n + 1}`} onClick={() => setFiles(files.filter((_, j) => j !== n))} className="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-danger text-xs font-bold text-white">×</button></li>))}
             </ul>)}
-          {(hasLocated || shots.length > 0) && <p className="text-xs text-ok">✓ {shots.length + savedPhotos.length} live photo{shots.length + savedPhotos.length === 1 ? '' : 's'} with a verified location. {venue.status === 'approved' || venue.status === 'ready' ? 'New photos on a live venue are shown to customers after PlaynX approves them.' : ''}</p>}
+          {(hasLocated || shots.length > 0) && <p className="text-xs text-ok">✓ {shots.length + savedPhotos.length} live photo{shots.length + savedPhotos.length === 1 ? '' : 's'} with a verified location.</p>}
           <Button type="button" variant="ghost" className="!py-1.5 text-sm" disabled={savedPhotos.length + shots.length + files.length >= 10} onClick={() => { setPhotoErr(''); setCamOpen(true); }}>📷 Take live photo</Button>
-          <label className={`btn-ghost cursor-pointer !py-1.5 text-sm ${savedPhotos.length + shots.length + files.length >= 10 ? 'pointer-events-none opacity-50' : ''}`}>⬆ Upload photos<input type="file" hidden multiple accept="image/jpeg,image/png,image/webp" aria-label="Upload area photos" onChange={(e) => { const picked = Array.from(e.target.files ?? []); e.target.value = ''; setPhotoErr(''); const bad = picked.find((x) => !['image/jpeg', 'image/png', 'image/webp'].includes(x.type) || x.size > 8 * 1024 * 1024); if (bad) return setPhotoErr(`${bad.name}: use a JPG, PNG or WebP up to 8 MB.`); setFiles((all) => [...all, ...picked].slice(0, Math.max(0, 10 - savedPhotos.length - shots.length))); }} /></label>
+          <label className={`btn-ghost cursor-pointer !py-1.5 text-sm ${savedPhotos.length + shots.length + files.length >= 10 ? 'pointer-events-none opacity-50' : ''}`}>⬆ Upload photos<input type="file" hidden multiple accept="image/jpeg,image/png,image/webp" aria-label="Upload area photos" onChange={(e) => { const picked = Array.from(e.target.files ?? []); e.target.value = ''; setPhotoErr(''); setErr(''); const bad = picked.find((x) => !['image/jpeg', 'image/png', 'image/webp'].includes(x.type) || x.size > 8 * 1024 * 1024); if (bad) return setPhotoErr(`${bad.name}: use a JPG, PNG or WebP up to 8 MB.`); setFiles((all) => [...all, ...picked].slice(0, Math.max(0, 10 - savedPhotos.length - shots.length))); }} /></label>
           {photoErr && <p role="alert" className="text-xs text-danger">{photoErr}</p>}
         </fieldset>
-        {camOpen && <LiveCamera venueId={venue.id} onClose={() => setCamOpen(false)} onShot={(x) => { setShots((all) => [...all, x]); setCamOpen(false); }} />}
+        {camOpen && <LiveCamera venueId={venue.id} onClose={() => setCamOpen(false)} onShot={(x) => { setShots((all) => [...all, x]); setErr(''); setCamOpen(false); }} />}
         {err && <p role="alert" className="text-sm text-danger">{err}</p>}
         <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" loading={save.isPending}>Save</Button></div>
       </form>

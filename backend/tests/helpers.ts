@@ -38,7 +38,7 @@ export interface TestEnv {
 const privateFiles = new Map<string, { data: Buffer; contentType: string }>();
 export async function setup(overrides: Record<string, string> = {}): Promise<TestEnv> {
   const cfg = loadConfig({
-    NODE_ENV: 'test', ADMIN_MFA: 'false', REQUIRE_AREA_GEOTAG: 'false', REQUIRE_LIVE_AREA_PHOTOS: 'false', GEOCODE_URL: '', ...overrides, JWT_SECRET: 'x'.repeat(40), RAZORPAY_KEY_ID: 'rzp_test_key', RAZORPAY_KEY_SECRET: KEY_SECRET, RAZORPAY_WEBHOOK_SECRET: WEBHOOK_SECRET,
+    NODE_ENV: 'test', ADMIN_MFA: 'false', REQUIRE_AREA_GEOTAG: 'false', REQUIRE_LIVE_AREA_PHOTOS: 'false', REQUIRE_NEW_AREA_PHOTO: 'false', GEOCODE_URL: '', ...overrides, JWT_SECRET: 'x'.repeat(40), RAZORPAY_KEY_ID: 'rzp_test_key', RAZORPAY_KEY_SECRET: KEY_SECRET, RAZORPAY_WEBHOOK_SECRET: WEBHOOK_SECRET,
   } as any);
   const db = await createPgliteDb();
   await migrate(db);

@@ -11,7 +11,7 @@ import { authenticate } from './auth.js';
  * status ready or approved, the venues the feed gives JusGo), from the owner and their staff, with code "managed_in_jusgo". The website shows the
  * "Managed in JusGo" pop-up instead. What JusGo sends lands here by itself (lib/jusgoDetails.ts, lib/jusgoBookings.ts).
  * A playing area may be added here too (the owner's choice); until JusGo connects it, it is set up here (OPEN_AREA), then it is JusGo's like the rest.
- * Not locked: a new venue and its setup until PlaynX approves it, documents, the approval steps, and PlaynX's own bookings.
+ * Not locked: the photos of a playing area (the owner's choice: JusGo's courts come without any), a new venue and its setup until PlaynX approves it, documents, the approval steps, and PlaynX's own bookings.
  */
 
 export const MANAGED_IN_JUSGO = 'managed_in_jusgo';
@@ -26,10 +26,10 @@ const venue: Find = async (_q, m) => [m[1]];
 const area: Find = (q, m) => rows(q, `SELECT a.venue_id FROM playing_areas a WHERE a.id::text=$1 AND NOT ${OPEN_AREA('a')}`, [m[1]]);
 const block: Find = (q, m) => rows(q, `SELECT b.venue_id FROM bookings b JOIN playing_areas a ON a.id=b.area_id WHERE b.id::text=$1 AND NOT ${OPEN_AREA('a')}`, [m[1]]);
 const weekly: Find = (q, m) => rows(q, `SELECT a.venue_id FROM weekly_blocks w JOIN playing_areas a ON a.id=w.playing_area_id WHERE w.id::text=$1 AND NOT ${OPEN_AREA('a')}`, [m[1]]);
-const media: Find = (q, m) => rows(q, `SELECT i.venue_id FROM venue_images i LEFT JOIN playing_areas a ON a.id=i.area_id WHERE i.id::text=$1 AND NOT (a.id IS NOT NULL AND ${OPEN_AREA('a')})`, [m[1]]);
-/** a photo upload: ?areaId says which playing area it is for (the route checks the form says the same) */
+const media: Find = (q, m) => rows(q, `SELECT i.venue_id FROM venue_images i WHERE i.id::text=$1 AND i.area_id IS NULL`, [m[1]]);
+/** a photo upload: a venue's own photos are locked, a playing area's are not. ?areaId says which area it is for (the route checks the form says the same) */
 const photo: Find = async (q, m, _b, query) =>
-  (typeof query?.areaId === 'string' && (await q.query(`SELECT 1 FROM playing_areas a WHERE a.id::text=$1 AND a.venue_id::text=$2 AND ${OPEN_AREA('a')}`, [query.areaId, m[1]])).rows[0] ? [] : [m[1]]);
+  (typeof query?.areaId === 'string' && (await q.query(`SELECT 1 FROM playing_areas a WHERE a.id::text=$1 AND a.venue_id::text=$2`, [query.areaId, m[1]])).rows[0] ? [] : [m[1]]);
 const areasIn = (key: 'areaIds' | 'areaId'): Find => (q, _m, b) => {
   const ids = (Array.isArray(b?.[key]) ? b[key] : [b?.[key]]).filter((x: unknown) => typeof x === 'string');
   return rows(q, `SELECT DISTINCT a.venue_id FROM playing_areas a WHERE a.id::text = ANY($1) AND NOT ${OPEN_AREA('a')}`, [ids]);
