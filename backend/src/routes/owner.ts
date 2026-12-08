@@ -441,6 +441,7 @@ export function ownerRoutes(ctx: Ctx) {
     unlocked(v);
     // areaId (optional) makes it a photo of one playing area: images only, never the venue's cover, at most 10 per area.
     const areaId = parse(z.uuid().optional(), typeof req.body?.areaId === 'string' && req.body.areaId ? req.body.areaId : undefined);
+    if (req.query.areaId && req.query.areaId !== areaId) throw badRequest('The photo is for another playing area', 'validation_error'); // the JusGo lock trusts ?areaId
     const panorama = req.body?.kind === 'panorama';
     if (panorama && areaId) throw badRequest('The 360° photo belongs to the venue, not a playing area', 'validation_error');
     const f = checkedFile(req.file, panorama ? ['image/jpeg', 'image/png'] : areaId ? ['image/jpeg', 'image/png', 'image/webp'] : ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm']);
@@ -533,8 +534,8 @@ export function ownerRoutes(ctx: Ctx) {
     const b = parse(areaSchema.extend({ defaultPrice: z.number().gt(0, 'Enter a default price above ₹0').max(100000).optional() }), req.body);
     const a = await ctx.db.tx(async (q) => {
       const a = (await q.query(
-        `INSERT INTO playing_areas (venue_id, name, surface, capacity, slot_minutes, min_duration_minutes, max_duration_minutes, is_active, environment, roof_type, advance_booking_days, instant_booking, approval_status, turf_shape) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$13) RETURNING *`,
-        [v.id, b.name, b.surface ?? null, b.capacity ?? null, b.slotMinutes, b.minDurationMinutes, b.maxDurationMinutes, b.isActive, b.environment ?? null, b.roofType ?? null, b.advanceBookingDays ?? null, b.instantBooking ?? true, b.turfShape ?? null])).rows[0];
+        `INSERT INTO playing_areas (venue_id, name, surface, capacity, slot_minutes, min_duration_minutes, max_duration_minutes, is_active, environment, roof_type, advance_booking_days, instant_booking, approval_status, turf_shape, added_on_playnx) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$13, EXISTS (SELECT 1 FROM owner_sync_keys WHERE owner_id=$14)) RETURNING *`,
+        [v.id, b.name, b.surface ?? null, b.capacity ?? null, b.slotMinutes, b.minDurationMinutes, b.maxDurationMinutes, b.isActive, b.environment ?? null, b.roofType ?? null, b.advanceBookingDays ?? null, b.instantBooking ?? true, b.turfShape ?? null, uid(req)])).rows[0];
       await assertVenueSports(q, v.id, b.sportIds);
       await saveSports(q, a.id, b.sportIds);
       // the default price: every slot without its own price costs this (slot-wise prices set later take priority)

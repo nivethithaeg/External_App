@@ -180,7 +180,7 @@ export function StaffBlocks() {
   const go = () => { setErr(''); if (!areaId) return setErr('Choose the playing area'); if (!f.from || !f.to) return setErr('Enter the start and end time'); if (f.to <= f.from) return setErr('The end time must be after the start time'); if (f.reason.trim().length < 2) return setErr('Enter the reason, e.g. Rain or Maintenance'); add.mutate(); };
   return (<div className="space-y-4"><PageHeader title="Block slots" subtitle="Close a slot for maintenance or rain. Customers cannot book it until you open it again." />
     <QueryBoundary q={q}>{(d) => (<>
-      <JusgoGuard venueId={d.areas.find((a) => a.id === areaId)?.venue_id} what="the blocked times of this venue"><Card className="grid gap-3 p-4 sm:grid-cols-2">
+      <JusgoGuard venueId={d.areas.find((a) => a.id === areaId)?.venue_id} areaId={areaId} what="the blocked times of this venue"><Card className="grid gap-3 p-4 sm:grid-cols-2">
         <div data-jusgo-free className="contents"><Select label="Playing area" value={areaId} onChange={(e) => setF({ ...f, areaId: e.target.value })}>{d.areas.map((a) => <option key={a.id} value={a.id}>{a.venue_name} · {a.name}</option>)}</Select></div>
         <Input label="Date" type="date" min={todayISO()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />
         <Input label="From" type="time" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} />

@@ -194,7 +194,7 @@ describe('live photos in the playing area form', () => {
     expect(await within(dlg).findByText('pitch.png')).toBeInTheDocument();
     await userEvent.click(within(dlg).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(calls.filter((c) => c.method === 'UPLOAD')).toHaveLength(2));
-    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['POST /owner/venues/v1/areas', 'UPLOAD /owner/venues/v1/media', 'UPLOAD /owner/venues/v1/media']);
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['POST /owner/venues/v1/areas', 'UPLOAD /owner/venues/v1/media?areaId=a9', 'UPLOAD /owner/venues/v1/media?areaId=a9']);
     expect(liveChecks).toHaveLength(1); // only the live photo was checked; the file was not
   });
 
@@ -223,7 +223,7 @@ describe('live photos in the playing area form', () => {
     await takePhoto(dlg); await waitFor(() => expect(within(dlg).queryByAltText('New live photo 2')).not.toBeNull());
     await userEvent.click(within(dlg).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(calls.filter((c) => c.method === 'UPLOAD')).toHaveLength(2));
-    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['POST /owner/venues/v1/areas', 'UPLOAD /owner/venues/v1/media', 'UPLOAD /owner/venues/v1/media']);
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['POST /owner/venues/v1/areas', 'UPLOAD /owner/venues/v1/media?areaId=a9', 'UPLOAD /owner/venues/v1/media?areaId=a9']);
     expect(calls[1].body).toEqual({ areaId: 'a9', proof: 'proof-1', file: expect.stringMatching(/^live-\d+\.jpg$/) });
     expect(calls[2].body).toEqual({ areaId: 'a9', proof: 'proof-2', file: expect.stringMatching(/^live-\d+\.jpg$/) });
   });

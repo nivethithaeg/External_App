@@ -5,6 +5,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 vi.mock('../src/lib/api', async (orig) => { const real: any = await orig(); return { ...real, get: vi.fn() }; });
 vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ user: { id: 'o1', role: 'owner' } }) }));
+import { MemoryRouter } from 'react-router-dom';
+import { AreasTab } from '../src/pages/owner/VenueEditor';
+import { ToastProvider } from '../src/lib/toast';
 import * as api from '../src/lib/api';
 import { ConnectedToJusGo, JusgoGuard } from '../src/components/JusgoNotices';
 
@@ -27,6 +30,19 @@ describe('JusGo-managed venues (Partner API, "Show the JusGo notice in your app"
     expect(screen.getByLabelText('Price')).toHaveValue('800'); // typing changes nothing
     await userEvent.selectOptions(screen.getByLabelText('Area'), 'B');
     expect(pick).toHaveBeenCalled();
+  });
+
+  it('playing areas: "+ Add area" and an area added here that JusGo has not connected can be used; the connected ones stay read only', async () => {
+    vi.mocked(api.get).mockImplementation(async (u: string) => (u.includes('jusgo-managed') ? { linked: true, venueIds: ['v1'], openAreaIds: ['new'] } : u === '/sports' ? { sports: [] } : { bookings: [] }) as any);
+    const area = (id: string, name: string) => ({ id, name, is_active: true, sport_ids: [], slot_minutes: 60, min_duration_minutes: 60, max_duration_minutes: 180, availability: [], pricing: [], approval_status: 'approved' });
+    wrap(<MemoryRouter><ToastProvider><AreasTab venue={{ id: 'v1', name: 'Arena', status: 'approved', images: [], areas: [area('old', 'Area 2'), area('new', 'Area 3')] }} /></ToastProvider></MemoryRouter>);
+    await screen.findByText(/read only here/);
+    const del = screen.getAllByRole('button', { name: 'Delete' });
+    await userEvent.click(del[0]); expect(await screen.findByRole('dialog', { name: 'Managed in JusGo' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'OK' }));
+    await userEvent.click(del[1]); expect(await screen.findByRole('dialog', { name: 'Delete Area 3?' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(screen.getByRole('button', { name: '+ Add area' })); expect(await screen.findByRole('dialog', { name: 'Add playing area' })).toBeInTheDocument();
   });
 
   it('a venue not managed in JusGo is edited as usual', async () => {

@@ -1,11 +1,11 @@
 import { useAuth } from '../../lib/auth';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiError, del, get, post, put } from '../../lib/api';
 import { BarChart } from '../../components/BarChart';
 import { Badge, Button, Card, ConfirmButton, Empty, ErrorBox, Input, Loading, Modal, PageHeader, QueryBoundary, Select, Stat, Table, Tabs, TimeInput } from '../../components/ui';
-import { JusgoGuard } from '../../components/JusgoNotices';
+import { JusgoGuard, useJusgoManaged } from '../../components/JusgoNotices';
 import { useToast } from '../../lib/toast';
 import { AreasTab, DocumentsTab } from './VenueEditor';
 import { ScheduleModal } from './AreaSchedule';
@@ -188,7 +188,7 @@ function HoursByArea({ venue, onEdit }: { venue: any; onEdit(a: any): void }) {
     <div className="space-y-4">
       <p className="text-sm text-muted"><b className="text-ink">{venue.name}</b> · {[venue.locality, venue.city].filter(Boolean).join(', ')} · {venue.areas.length} playing area{venue.areas.length === 1 ? '' : 's'}</p>
       {venue.areas.length > 1 && <div className="max-w-sm" data-jusgo-free><Select label="Playing area" value={areaId} onChange={(e) => setAreaId(e.target.value)}><option value="">All playing areas</option>{venue.areas.map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></div>}
-      <JusgoGuard venueId={venue.id} what="the opening hours">{areas.map((a: any) => <AreaScheduleCard key={a.id} a={a} onEdit={() => onEdit(a)} />)}</JusgoGuard>
+      {areas.map((a: any) => <JusgoGuard key={a.id} venueId={venue.id} areaId={a.id} what="the opening hours"><AreaScheduleCard a={a} onEdit={() => onEdit(a)} /></JusgoGuard>)}
     </div>
   );
 }
@@ -273,7 +273,9 @@ function AreaPricing({ area, sportName, dayLabel, onSlotWise, onSaved }: { area:
   const def = (area.pricing ?? []).find((p: any) => p.sportId == null && p.dayType === 'all' && p.dayOfWeek == null && p.startTime === '00:00' && p.endTime === '24:00');
   const others = (area.pricing ?? []).filter((p: any) => p !== def);
   const [mode, setMode] = useState<'default' | 'slot' | ''>(def && !others.length ? 'default' : others.length ? 'slot' : '');
-  const [price, setPrice] = useState(def ? String(def.pricePerHour) : ''); const [attempted, setAttempted] = useState(false); const [confirming, setConfirming] = useState(false); const [error, setError] = useState(''); const [saved, setSaved] = useState('');
+  const [price, setPrice] = useState(def ? String(def.pricePerHour) : '');
+  useEffect(() => { if (def) setPrice(String(def.pricePerHour)); }, [def?.pricePerHour]); // changed elsewhere (in JusGo) while this page is open
+  const [attempted, setAttempted] = useState(false); const [confirming, setConfirming] = useState(false); const [error, setError] = useState(''); const [saved, setSaved] = useState('');
   const problem = !(Number(price) > 0) ? 'Enter the default price (more than 0).' : Number(price) > 100000 ? 'The price can be at most ₹100000 an hour.' : '';
   const replaces = [others.length ? `${others.length} day and time price${others.length === 1 ? '' : 's'}` : '', (area.pricing ?? []).length ? '' : ''].filter(Boolean);
   const apply = useMutation({ mutationFn: () => put(`/owner/areas/${area.id}/default-price`, { basePrice: Number(price), applyToAll: false }),
@@ -318,7 +320,7 @@ function AreaPick({ areas, children }: { areas: any[]; children(area: any): Reac
 }
 export function PricingPage() {
   const qc = useQueryClient();
-  const [edit, setEdit] = useState<any>(null);
+  const [edit, setEdit] = useState<any>(null); const jusgo = useJusgoManaged();
   const sports = useQuery({ queryKey: ['sports'], queryFn: () => get<{ sports: { id: number; name: string }[] }>('/sports'), staleTime: Infinity });
   const hist = useQuery({ queryKey: ['owner-pricing-history'], queryFn: () => get<{ history: any[] }>('/owner/pricing/history') });
   const name = (id: number | null) => (id ? sports.data?.sports.find((s) => s.id === id)?.name ?? 'Sport' : 'All sports');
@@ -328,7 +330,7 @@ export function PricingPage() {
       <div className="space-y-8">
         <WithVenue editableWhenPending alwaysPick label="Select venue">{(v) => v.areas.length === 0 ? <Empty title="No playing areas" hint="Add a playing area first." action={<Link className="btn-primary" to={`/owner/areas?venue=${v.id}`}>Add area</Link>} /> : (
           <JusgoGuard venueId={v.id} what="the prices"><div className="space-y-4"><AreaPick areas={v.areas}>{(a: any) => (
-            <AreaPricing key={a.id} area={a} sportName={name} dayLabel={dayLabel} onSlotWise={() => setEdit(a)} onSaved={() => { qc.invalidateQueries({ queryKey: ['owner-venue', v.id] }); qc.invalidateQueries({ queryKey: ['owner-pricing-history'] }); qc.invalidateQueries({ queryKey: ['price-preview', a.id] }); qc.invalidateQueries({ queryKey: ['pricing-gate'] }); qc.invalidateQueries({ queryKey: ['owner-overview'] }); }} />)}</AreaPick><SpecialDatesCard venueId={v.id} />
+            <div key={a.id} {...(jusgo.isManaged(v.id, a.id) ? {} : { 'data-jusgo-free': true })}><AreaPricing area={a} sportName={name} dayLabel={dayLabel} onSlotWise={() => setEdit(a)} onSaved={() => { qc.invalidateQueries({ queryKey: ['owner-venue', v.id] }); qc.invalidateQueries({ queryKey: ['owner-pricing-history'] }); qc.invalidateQueries({ queryKey: ['price-preview', a.id] }); qc.invalidateQueries({ queryKey: ['pricing-gate'] }); qc.invalidateQueries({ queryKey: ['owner-overview'] }); }} /></div>)}</AreaPick><SpecialDatesCard venueId={v.id} />
             {edit && <ScheduleModal area={edit} sports={sports.data?.sports ?? []} onClose={() => setEdit(null)} onSaved={() => { qc.invalidateQueries({ queryKey: ['owner-venue', v.id] }); qc.invalidateQueries({ queryKey: ['owner-pricing-history'] }); qc.invalidateQueries({ queryKey: ['price-preview', edit.id] }); qc.invalidateQueries({ queryKey: ['pricing-gate'] }); qc.invalidateQueries({ queryKey: ['owner-overview'] }); }} />}</div></JusgoGuard>)}</WithVenue>
         <section><h2 className="mb-3 text-3xl font-bold">Pricing history</h2>
           <QueryBoundary q={hist} empty={(d) => d.history.length === 0 && <p className="text-sm text-muted">No pricing changes recorded yet.</p>}>

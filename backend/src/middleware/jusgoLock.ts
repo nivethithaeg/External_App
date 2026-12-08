@@ -10,27 +10,35 @@ import { authenticate } from './auth.js';
  * So once an owner links PlaynX with JusGo (makes a JusGo sync key), PlaynX refuses those changes on every venue JusGo has (one PlaynX approved:
  * status ready or approved, the venues the feed gives JusGo), from the owner and their staff, with code "managed_in_jusgo". The website shows the
  * "Managed in JusGo" pop-up instead. What JusGo sends lands here by itself (lib/jusgoDetails.ts, lib/jusgoBookings.ts).
+ * A playing area may be added here too (the owner's choice); until JusGo connects it, it is set up here (OPEN_AREA), then it is JusGo's like the rest.
  * Not locked: a new venue and its setup until PlaynX approves it, documents, the approval steps, and PlaynX's own bookings.
  */
 
 export const MANAGED_IN_JUSGO = 'managed_in_jusgo';
 export const IN_JUSGO = `('ready','approved')`; // venue statuses JusGo reads from the PlaynX feed
 
-type Find = (q: Queryable, m: RegExpMatchArray, body: any) => Promise<string[]>; // the venue ids a request changes
+/** a playing area added on PlaynX that JusGo has not connected yet */
+const OPEN_AREA = (a: string) => `(${a}.added_on_playnx AND NOT EXISTS (SELECT 1 FROM jusgo_area_links l WHERE l.area_id=${a}.id))`;
+
+type Find = (q: Queryable, m: RegExpMatchArray, body: any, query?: any) => Promise<string[]>; // the venue ids a request changes
 const rows = async (q: Queryable, sql: string, args: unknown[]) => (await q.query(sql, args)).rows.map((r: any) => r.venue_id as string);
 const venue: Find = async (_q, m) => [m[1]];
-const area: Find = (q, m) => rows(q, 'SELECT venue_id FROM playing_areas WHERE id::text=$1', [m[1]]);
-const block: Find = (q, m) => rows(q, 'SELECT venue_id FROM bookings WHERE id::text=$1', [m[1]]);
-const weekly: Find = (q, m) => rows(q, 'SELECT a.venue_id FROM weekly_blocks w JOIN playing_areas a ON a.id=w.playing_area_id WHERE w.id::text=$1', [m[1]]);
-const media: Find = (q, m) => rows(q, 'SELECT venue_id FROM venue_images WHERE id::text=$1', [m[1]]);
+const area: Find = (q, m) => rows(q, `SELECT a.venue_id FROM playing_areas a WHERE a.id::text=$1 AND NOT ${OPEN_AREA('a')}`, [m[1]]);
+const block: Find = (q, m) => rows(q, `SELECT b.venue_id FROM bookings b JOIN playing_areas a ON a.id=b.area_id WHERE b.id::text=$1 AND NOT ${OPEN_AREA('a')}`, [m[1]]);
+const weekly: Find = (q, m) => rows(q, `SELECT a.venue_id FROM weekly_blocks w JOIN playing_areas a ON a.id=w.playing_area_id WHERE w.id::text=$1 AND NOT ${OPEN_AREA('a')}`, [m[1]]);
+const media: Find = (q, m) => rows(q, `SELECT i.venue_id FROM venue_images i LEFT JOIN playing_areas a ON a.id=i.area_id WHERE i.id::text=$1 AND NOT (a.id IS NOT NULL AND ${OPEN_AREA('a')})`, [m[1]]);
+/** a photo upload: ?areaId says which playing area it is for (the route checks the form says the same) */
+const photo: Find = async (q, m, _b, query) =>
+  (typeof query?.areaId === 'string' && (await q.query(`SELECT 1 FROM playing_areas a WHERE a.id::text=$1 AND a.venue_id::text=$2 AND ${OPEN_AREA('a')}`, [query.areaId, m[1]])).rows[0] ? [] : [m[1]]);
 const areasIn = (key: 'areaIds' | 'areaId'): Find => (q, _m, b) => {
   const ids = (Array.isArray(b?.[key]) ? b[key] : [b?.[key]]).filter((x: unknown) => typeof x === 'string');
-  return rows(q, 'SELECT DISTINCT venue_id FROM playing_areas WHERE id::text = ANY($1)', [ids]);
+  return rows(q, `SELECT DISTINCT a.venue_id FROM playing_areas a WHERE a.id::text = ANY($1) AND NOT ${OPEN_AREA('a')}`, [ids]);
 };
 
 const OWNER_LOCKED: [string, RegExp, Find][] = [
   ['PUT', /^\/venues\/([^/]+)(\/(sports|facilities|discount))?$/, venue],
-  ['POST', /^\/venues\/([^/]+)\/(areas|price-adjustments|media|publish|unpublish)$/, venue],
+  ['POST', /^\/venues\/([^/]+)\/(price-adjustments|publish|unpublish)$/, venue],
+  ['POST', /^\/venues\/([^/]+)\/media$/, photo],
   ['DELETE', /^\/venues\/([^/]+)\/price-adjustments\/[^/]+$/, venue],
   ['PUT', /^\/areas\/([^/]+)(\/(availability|schedule|pricing|default-price|date-prices))?$/, area],
   ['DELETE', /^\/areas\/([^/]+)(\/date-prices\/[^/]+)?$/, area],
@@ -70,7 +78,7 @@ export function jusgoLock(ctx: Ctx, side: 'owner' | 'staff') {
       try {
         const ownerId = await ownerOf(ctx.db, req.user!);
         const managed = ownerId ? await jusgoManagedVenues(ctx.db, ownerId) : [];
-        if (managed.length && (await hit![1](ctx.db, hit![0], req.body)).some((v) => managed.includes(v))) {
+        if (managed.length && (await hit![1](ctx.db, hit![0], req.body, req.query)).some((v) => managed.includes(v))) {
           return next(new HttpError(409, 'Only changes made in JusGo are accepted. You cannot make this change from your app.', MANAGED_IN_JUSGO));
         }
         next();
@@ -86,7 +94,8 @@ export function jusgoManagedRoute(ctx: Ctx) {
     try {
       const ownerId = await ownerOf(ctx.db, req.user!);
       const venueIds = ownerId ? await jusgoManagedVenues(ctx.db, ownerId) : [];
-      res.json({ linked: !!ownerId && !!(await ctx.db.query('SELECT 1 FROM owner_sync_keys WHERE owner_id=$1', [ownerId])).rows[0], venueIds });
+      const openAreaIds = venueIds.length ? (await ctx.db.query(`SELECT a.id FROM playing_areas a WHERE a.venue_id = ANY($1) AND ${OPEN_AREA('a')}`, [venueIds])).rows.map((r: any) => r.id) : [];
+      res.json({ linked: !!ownerId && !!(await ctx.db.query('SELECT 1 FROM owner_sync_keys WHERE owner_id=$1', [ownerId])).rows[0], venueIds, openAreaIds });
     } catch (e) { next(e); }
   }] as const;
 }

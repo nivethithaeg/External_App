@@ -171,9 +171,9 @@ export function AreasTab({ venue }: { venue: any }) {
   const [edit, setEdit] = useState<any | 'new' | null>(null);
   const [notApproved, setNotApproved] = useState(false); // the pop-up shown when Add area is pressed before the venue is approved
   const [manage, setManage] = useState<{ area: any; what: 'schedule' | 'blocks' } | null>(null);
-  const qc = useQueryClient(); const { toast } = useToast();
+  const qc = useQueryClient(); const { toast } = useToast(); const jusgo = useJusgoManaged();
   const sports = useQuery({ queryKey: ['sports'], queryFn: () => get<{ sports: { id: number; name: string }[] }>('/sports'), staleTime: Infinity });
-  const refresh = () => qc.invalidateQueries({ queryKey: ['owner-venue', venue.id] });
+  const refresh = () => { qc.invalidateQueries({ queryKey: ['owner-venue', venue.id] }); qc.invalidateQueries({ queryKey: ['jusgo-managed'] }); };
   const remove = useMutation({ mutationFn: (v: { id: string; reason?: string }) => del(`/owner/areas/${v.id}`, v.reason ? { reason: v.reason } : undefined), onSuccess: () => { setConfirmDel(null); setDelReason(''); refresh(); qc.invalidateQueries({ queryKey: ['owner-areas'] }); toast('Sent to PlaynX for approval. The area is closed for booking straight away; its bookings are kept.', 'info'); }, onError: (e) => toast(apiError(e), 'error') });
   const undoDelete = useMutation({ mutationFn: (aid: string) => post(`/owner/areas/${aid}/cancel-deletion`, {}), onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: ['owner-areas'] }); toast('Delete request cancelled. The area is back as it was.'); }, onError: (e) => toast(apiError(e), 'error') });
   const toggle = useMutation({
@@ -193,7 +193,7 @@ export function AreasTab({ venue }: { venue: any }) {
   return (
     <JusgoGuard venueId={venue.id} what="the playing areas, their slots, hours and blocked times"><div className="space-y-4">
 
-      <div className="flex flex-wrap items-center justify-between gap-3"><p className="min-w-0 flex-1 basis-56 text-sm text-muted">Each playing area (e.g. "Turf A", "Court 1") is booked independently.</p><Button className="shrink-0 whitespace-nowrap" onClick={() => (approved ? setEdit('new') : setNotApproved(true))}>+ Add area</Button></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><p className="min-w-0 flex-1 basis-56 text-sm text-muted">Each playing area (e.g. "Turf A", "Court 1") is booked independently.</p><span data-jusgo-free><Button className="shrink-0 whitespace-nowrap" onClick={() => (approved ? setEdit('new') : setNotApproved(true))}>+ Add area</Button></span></div>
       <Modal open={notApproved} onClose={() => setNotApproved(false)} title="Venue not approved yet">
         <p className="text-sm">{venue.status === 'pending' ? 'PlaynX is still reviewing this venue.' : venue.status === 'draft' ? 'This venue has not been sent for approval yet. Finish its details and press Send for approval.' : 'This venue is not approved right now.'} You can add playing areas once PlaynX approves it.</p>
         <div className="mt-4 flex justify-end"><Button onClick={() => setNotApproved(false)}>OK</Button></div></Modal>
@@ -201,7 +201,7 @@ export function AreasTab({ venue }: { venue: any }) {
         const photos = ((venue.images ?? []) as any[]).filter((i) => i.area_id === a.id && i.kind === 'image' && !i.delete_requested);
         const gone: 'pending' | 'deleted' | null = a.deletion_status ?? null; // a delete request (or an approved deletion): greyed out, closed for booking
         return (
-        <Card key={a.id} aria-disabled={gone ? true : undefined} className={`overflow-hidden !p-0 ${a.is_active ? '' : 'border-dashed'} ${gone ? 'opacity-60 grayscale' : ''}`}>
+        <div key={a.id} {...(jusgo.isManaged(venue.id, a.id) ? {} : { 'data-jusgo-free': true })}><Card aria-disabled={gone ? true : undefined} className={`overflow-hidden !p-0 ${a.is_active ? '' : 'border-dashed'} ${gone ? 'opacity-60 grayscale' : ''}`}>
           <div className={`relative h-36 bg-surface2 ${a.is_active ? '' : 'opacity-50 grayscale'}`} aria-label={`${a.name} photo`}>
             {photos.length ? <PhotoSlider photos={photos} alt={a.name} /> : <div className="pitch-stripes grid h-full place-items-center bg-gradient-to-br from-[#101B5C] via-[#1B2A80] to-[#101B5C] text-4xl" aria-hidden="true">⚽</div>}
             {photos.length > 1 && <span className="pointer-events-none absolute right-3 top-3 rounded-full bg-black/60 px-2.5 py-1 text-xs font-semibold text-white">{photos.length} photos</span>}
@@ -221,7 +221,7 @@ export function AreasTab({ venue }: { venue: any }) {
             {(() => { const st = scheduleStatus(a); return ([['schedule', st.label, st.warn], ['blocks', 'Block slots', false]] as const).map(([what, label, warn]) => (
               <button key={what} onClick={() => setManage({ area: a, what })} className={`rounded-xl border px-4 py-3 text-left text-sm font-semibold transition hover:border-brand ${warn ? 'border-warn/60 text-warn' : 'border-line'}`}>{label}{warn && ' · setup needed'}</button>)); })()}</div>}
           </div>
-        </Card>); })}</div>}
+        </Card></div>); })}</div>}
       <Modal open={!!confirmDel} onClose={() => setConfirmDel(null)} title={confirmDel ? `Delete ${confirmDel.name}?` : ''}>
         {confirmDel && (<div className="space-y-4 text-sm">
           <div className="flex items-start gap-3 rounded-2xl bg-danger/10 p-4">
@@ -309,11 +309,11 @@ export function AreaModal({ venue, area, sports: allSports, onClose, onSaved }: 
       const areaId: string = area?.id ?? r.area.id;
       const failed: string[] = []; // the area itself is saved first; a photo that fails is reported, not lost silently
       for (const x of shots) { // the server checks each proof against the exact photo, so nothing but these live photos can be stored
-        try { const fd = new FormData(); fd.append('areaId', areaId); fd.append('proof', x.proof); fd.append('file', x.file); await api.post(`/owner/venues/${venue.id}/media`, fd, { timeout: 120000 }); }
+        try { const fd = new FormData(); fd.append('areaId', areaId); fd.append('proof', x.proof); fd.append('file', x.file); await api.post(`/owner/venues/${venue.id}/media?areaId=${areaId}`, fd, { timeout: 120000 }); }
         catch (e) { failed.push(`${x.file.name} (${apiError(e)})`); }
       }
       for (const file of files) { // an uploaded photo: just the file, no live location
-        try { const fd = new FormData(); fd.append('areaId', areaId); fd.append('file', file); await api.post(`/owner/venues/${venue.id}/media`, fd, { timeout: 120000 }); }
+        try { const fd = new FormData(); fd.append('areaId', areaId); fd.append('file', file); await api.post(`/owner/venues/${venue.id}/media?areaId=${areaId}`, fd, { timeout: 120000 }); }
         catch (e) { failed.push(`${file.name} (${apiError(e)})`); }
       }
       return failed;

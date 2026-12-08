@@ -29,9 +29,9 @@ export function useJusgoManaged() {
   const user = useAuth()?.user; // no sign-in (a page shown on its own): nothing is managed
   const side = user?.role === 'owner' ? 'owner' : user?.role === 'staff' ? 'staff' : null;
   const q = useQuery({ queryKey: ['jusgo-managed', side], enabled: !!side, staleTime: 60_000,
-    queryFn: () => get<{ linked: boolean; venueIds: string[] }>(`/${side}/jusgo-managed`) });
-  const ids = q.data?.venueIds ?? [];
-  return { linked: !!q.data?.linked, venueIds: ids, isManaged: (venueId?: string | null) => !!venueId && ids.includes(venueId) };
+    queryFn: () => get<{ linked: boolean; venueIds: string[]; openAreaIds?: string[] }>(`/${side}/jusgo-managed`) });
+  const ids = q.data?.venueIds ?? []; const open = q.data?.openAreaIds ?? []; // open: playing areas added on PlaynX that JusGo has not connected yet
+  return { linked: !!q.data?.linked, venueIds: ids, isManaged: (venueId?: string | null, areaId?: string | null) => !!venueId && ids.includes(venueId) && !(areaId && open.includes(areaId)) };
 }
 
 /** The small JusGo badge on anything that comes from JusGo. */
@@ -100,11 +100,11 @@ const EDITING = 'button, input, select, textarea, label, summary, [role="button"
  * is shown, and pressing, typing or choosing anything inside opens "Managed in JusGo" instead (nothing is sent). Links still navigate, and
  * anything marked data-jusgo-free (a venue or date picker that only changes what is shown) still works.
  */
-export function JusgoGuard({ venueId, what, children, banner = true }: { venueId?: string | null; what: string; children: ReactNode; banner?: boolean }) {
+export function JusgoGuard({ venueId, areaId, what, children, banner = true }: { venueId?: string | null; areaId?: string | null; what: string; children: ReactNode; banner?: boolean }) {
   const { isManaged } = useJusgoManaged();
   const box = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  if (!isManaged(venueId)) return <>{children}</>;
+  if (!isManaged(venueId, areaId)) return <>{children}</>;
   const stop = (e: SyntheticEvent) => {
     const t = e.target as HTMLElement;
     if (!box.current?.contains(t) || t.closest('[data-jusgo-free]')) return; // a pop-up drawn elsewhere, or a free control
