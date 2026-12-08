@@ -12,3 +12,8 @@ private-uploads/
 .claude/
 **/.claude/
 .probe/
+
+# never commit: database backups (customer data) and documents holding passwords
+backend/backups/
+docs/PlaynX_Details.docx
+docs/PlaynX_Details.pdf
