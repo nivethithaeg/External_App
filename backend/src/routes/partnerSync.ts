@@ -6,6 +6,7 @@ import { authenticate, requireRole } from '../middleware/auth.js';
 import { HttpError, notFound } from '../errors.js';
 import { parse } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
+import { priceParts, r2, rupees } from '../lib/bookingDescription.js';
 import { jusgoInboundStatus } from '../lib/jusgoBookings.js';
 
 /*
@@ -54,8 +55,6 @@ export function ownerSyncKeyRoutes(ctx: Ctx) {
  * description, a one-line breakdown (price, discounts, total, paid online, paid and due at the venue, refunded), and paymentDetails
  * ({ status, method, amountPaid, transactionId, paidAt } as JusGo's Partner API lists them).
  */
-const rupees = (n: number) => `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
-const r2 = (n: number) => Math.round(n * 100) / 100;
 function moneyOf(b: any) {
   const total = Number(b.total ?? 0), venueDisc = Number(b.payment_discount ?? 0), wallet = Number(b.wallet_amount ?? 0);
   const offline = b.source === 'offline';
@@ -66,12 +65,7 @@ function moneyOf(b: any) {
 }
 export function moneyDescription(b: any): string {
   const m = moneyOf(b); const parts: string[] = [`${m.offline ? 'Walk-in booking' : 'Booked on PlaynX'} ${b.reference}`];
-  const subtotal = Number(b.subtotal ?? m.total), venueOff = Number(b.venue_discount ?? 0), coupon = r2(Number(b.discount ?? 0) - venueOff);
-  if (venueOff > 0 || coupon > 0 || m.venueDisc > 0) parts.push(`Price ${rupees(subtotal)}`);
-  if (venueOff > 0) parts.push(`Venue discount -${rupees(venueOff)}`);
-  if (coupon > 0) parts.push(`Coupon${b.coupon_code ? ` ${b.coupon_code}` : ''} -${rupees(coupon)}`);
-  if (m.venueDisc > 0) parts.push(`Discount at the venue -${rupees(m.venueDisc)}`);
-  parts.push(`Total ${rupees(r2(m.total - m.venueDisc))}`);
+  parts.push(...priceParts(b));
   if (!m.offline && m.onlinePart > 0) {
     const card = r2(m.onlinePart - m.wallet);
     if (card > 0) parts.push(`Paid online ${rupees(card)}${b.advance_amount != null ? ' (advance)' : ''}`);

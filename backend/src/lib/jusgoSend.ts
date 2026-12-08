@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { Ctx } from '../types.js';
 import { JusgoError } from './jusgo.js';
 import { cancelBooking } from './bookings.js';
+import { priceParts } from './bookingDescription.js';
 import { refreshCourtBusy } from './jusgoBookings.js';
 import { HttpError, conflict } from '../errors.js';
 
@@ -21,10 +22,11 @@ const iso = (d: any) => new Date(d).toISOString();
 
 const LIVE = `(b.id IS NOT NULL AND b.deleted_at IS NULL AND b.status IN ('pending','confirmed','completed','no_show'))`;
 const ROW = `SELECT s.*, b.status, b.reference, b.area_id AS b_area, b.venue_id, lower(b.during) AS b_start, upper(b.during) AS b_end, b.total::float8 AS total, b.cancel_reason,
+      b.subtotal::float8 AS subtotal, b.discount::float8 AS discount, b.venue_discount::float8 AS venue_discount, c.code AS coupon_code,
       COALESCE(b.walkin_name, u.full_name) AS who, COALESCE(b.walkin_phone, u.phone) AS mobile, b.walkin_city AS city, COALESCE(b.walkin_email, u.email) AS email,
       b.notes, v.owner_id, EXISTS (SELECT 1 FROM owner_sync_keys k WHERE k.owner_id=v.owner_id) AS feed, ${LIVE} AS live,
       p.razorpay_payment_id, p.method AS pay_method, p.paid_at, p.amount::float8 AS paid_amount, p.status AS pay_status, b.series_id, COALESCE(b.wallet_amount,0)::float8 AS wallet
-      FROM jusgo_sent_bookings s LEFT JOIN bookings b ON b.id=s.booking_id LEFT JOIN venues v ON v.id=b.venue_id LEFT JOIN users u ON u.id=b.customer_id
+      FROM jusgo_sent_bookings s LEFT JOIN bookings b ON b.id=s.booking_id LEFT JOIN venues v ON v.id=b.venue_id LEFT JOIN users u ON u.id=b.customer_id LEFT JOIN coupons c ON c.id=b.coupon_id
       LEFT JOIN LATERAL (SELECT * FROM payments x WHERE x.booking_id=COALESCE(b.pay_booking_id, b.id) AND x.razorpay_payment_id IS NOT NULL ORDER BY x.paid_at DESC NULLS LAST LIMIT 1) p ON true`;
 const load = async (ctx: Ctx, id: string) => (await ctx.db.query(`${ROW} WHERE s.booking_id=$1`, [id])).rows[0];
 
@@ -45,13 +47,16 @@ function payment(r: any) {
     ...(r.razorpay_payment_id ? { transactionId: String(r.razorpay_payment_id).slice(0, 100) } : {}), ...(r.paid_at ? { paidAt: iso(r.paid_at) } : {}) };
 }
 
+/** With a coupon or a venue discount, the price breakdown too. Nothing about payment: the slot is held before the customer pays. */
+const describe = (r: any) => [`Booked on PlaynX ${r.reference}`, ...(r.discount > 0 ? priceParts(r) : [])].join(' · ');
+
 /** POST /v1/bookings for a row, and remember JusGo's id. Throws JusgoError. */
 async function post(ctx: Ctx, r: any, hold: boolean, quick = false) {
   const pd = hold ? undefined : payment(r);
   const res = await ctx.jusgo!.createBooking({
     playingAreaId: r.jusgo_court_id, start: iso(r.starts_at), end: iso(r.ends_at), requestId: r.request_id, ...(hold ? { hold: true } : {}), externalReference: r.booking_id,
     ...(r.who ? { customerName: r.who } : {}), ...(r.mobile ? { customerMobile: r.mobile } : {}), ...(r.city ? { customerCity: r.city } : {}), ...(r.email ? { customerEmail: r.email } : {}),
-    totalPrice: r.total, currency: 'INR', description: `Booked on PlaynX ${r.reference}`, ...(r.notes ? { note: String(r.notes).slice(0, 200) } : {}), ...(pd ? { paymentDetails: pd } : {}),
+    totalPrice: r.total, currency: 'INR', description: describe(r), ...(r.notes ? { note: String(r.notes).slice(0, 200) } : {}), ...(pd ? { paymentDetails: pd } : {}),
   }, quick ? 8000 : undefined);
   // a sandbox key: checked only, nothing is saved on JusGo
   if (res.sandbox || !res.booking?.id) await set(ctx, r.booking_id, { ...done, state: 'off' });

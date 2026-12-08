@@ -49,6 +49,16 @@ describe('PlaynX bookings on JusGo (hold, confirm, cancel)', () => {
     const calls = env.jusgo.calls.length; await sendToJusgo(env.ctx); expect(env.jusgo.calls.length).toBe(calls); // nothing more to say
   });
 
+  it('a booking with a coupon tells JusGo the price, the coupon and the total; one without says only where it was booked', async () => {
+    const f = await paired(); const day = dayAhead(4); const c = await registerUser(env, 'customer');
+    await request(env.app).post('/api/owner/coupons').set(f.owner.auth).send({ code: 'JUSGO10', venueId: f.venue.id, discountType: 'percent', value: 10, validTo: new Date(Date.now() + 86400000 * 5).toISOString() }).expect(201);
+    await startBooking(env, c, f, ist(day, '10:00'), 60, 'JUSGO10');
+    expect(last()).toMatchObject({ hold: true, totalPrice: 720 });
+    expect(last().description).toMatch(/^Booked on PlaynX PX-\w+ · Price ₹800 · Coupon JUSGO10 -₹80 · Total ₹720$/);
+    await startBooking(env, c, f, ist(day, '12:00'), 60);
+    expect(last().description).toMatch(/^Booked on PlaynX PX-\w+$/);
+  });
+
   it('a slot sold on JusGo is refused before anything is charged', async () => {
     const f = await paired(); const day = dayAhead(5); const c = await registerUser(env, 'customer');
     env.jusgo.busy.set(f.court, [{ start: ist(day, '10:00'), end: ist(day, '11:00') }]);
