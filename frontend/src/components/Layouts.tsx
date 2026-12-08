@@ -190,7 +190,7 @@ function CustomerFooter({ loggedIn, hasOffers }: { loggedIn: boolean; hasOffers:
       <div className="h-1 bg-gradient-to-r from-[#7200FF] via-[#A100FF] to-[#7200FF]" aria-hidden="true" />
       <div className="mx-auto grid max-w-7xl gap-x-10 gap-y-2 px-4 py-12 md:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr_1fr] lg:gap-y-8">
         <div className="mb-6 md:col-span-2 lg:col-span-1 lg:mb-0">
-          <Link to="/" aria-label="PlaynX home" className="inline-block"><Logo onDark /></Link>
+          <Link to={loggedIn ? '/home' : '/'} aria-label="PlaynX home" className="inline-block"><Logo onDark /></Link>
           <p className="mt-4 font-display text-lg font-semibold tracking-wide text-white">Play <span className="text-[#A100FF]">•</span> Experience <span className="text-[#A100FF]">•</span> Repeat</p>
           <p className="mt-3 max-w-sm text-sm leading-relaxed">PlaynX is an online sports turf booking platform. Discover nearby venues, check live availability and book your game in minutes.</p>
           <ul className="mt-4 space-y-2 text-sm" aria-label="Contact PlaynX">
@@ -200,7 +200,7 @@ function CustomerFooter({ loggedIn, hasOffers }: { loggedIn: boolean; hasOffers:
           {SOCIALS.length > 0 && <ul className="mt-5 flex gap-3" aria-label="Social media">{SOCIALS.map(([n, u]) => (
             <li key={n}><a href={u} target="_blank" rel="noreferrer" aria-label={n} className="grid h-10 w-10 place-items-center rounded-full border border-white/15 text-white transition duration-200 hover:-translate-y-0.5 hover:border-[#A100FF] hover:bg-[#7200FF]"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d={SOCIAL_ICON[n]} /></svg></a></li>))}</ul>}
         </div>
-        {col('Explore', [['Book a turf', '/home#book'], ['For venue owners', '/#owners'], ['Sports Categories', '/sports'], ...(hasOffers ? [['Offers & Coupons', '/offers'] as [string, string]] : [])])}
+        {col('Explore', [['Book a turf', '/home#book'], ...(loggedIn ? [] : [['For venue owners', '/#owners'] as [string, string]]), ['Sports Categories', '/sports'], ...(hasOffers ? [['Offers & Coupons', '/offers'] as [string, string]] : [])])}
         {loggedIn ? col('My Account', [['My Profile', '/profile'], ['My Bookings', '/bookings'], ['Payment History', '/payments'], ['Saved Turfs', '/favourites']])
           : col('My Account', [['Log in', '/login'], ['Create account', '/register']])}
         {col('Customer Support', [['Help Centre', '/help'], ['Contact Us', '/contact'], ['FAQs', '/help'], ['Cancellation & Refunds', '/cancellation-policy']])}
@@ -293,6 +293,7 @@ export function CustomerLayout() {
   const offersQ = useQuery({ queryKey: ['offers', 'menu'], queryFn: () => get<{ offers: unknown[] }>('/offers'), staleTime: 5 * 60_000 });
   const hasOffers = (offersQ.data?.offers?.length ?? 0) > 0;
   const avatarQ = useQuery({ queryKey: ['profile'], queryFn: () => get<{ profile: { avatar_url?: string | null } | null }>('/me/profile'), enabled: !!user, staleTime: 5 * 60_000 });
+  const sections = user ? [] : LANDING_SECTIONS; // the landing page is for visitors: once signed in, the menu stays inside the customer's own pages
   const menus = MENUS.filter((m) => (!m.auth || user) && (!m.needsOffers || hasOffers));
   const nav = useNavigate();
   const logoutAsk = useLogoutConfirm(() => { logout(); nav('/'); });
@@ -306,10 +307,10 @@ export function CustomerLayout() {
     <div className="customer-theme min-h-screen overflow-x-clip pb-[calc(3.6rem+env(safe-area-inset-bottom))] md:pb-0">
       <header className={cx('sticky top-0 z-40 border-b bg-white/95 backdrop-blur transition-shadow duration-300 dark:bg-surface/95', scrolled ? 'border-transparent shadow-[0_6px_24px_-12px_rgb(16_27_92/.35)]' : 'border-line')}>
         <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-3 px-3 sm:px-4">
-          <Link to="/" aria-label="PlaynX home" className={cx('header-logo', scrolled && 'is-small')}><Logo /></Link>
+          <Link to={user ? '/home' : '/'} aria-label="PlaynX home" className={cx('header-logo', scrolled && 'is-small')}><Logo /></Link>
           <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
             <NavLink to={user ? '/home' : '/'} end className={(a) => navCls({ isActive: a.isActive && !LANDING_SECTIONS.some(([id]) => onSection(loc, id)) })}>Home</NavLink>
-            <span className="hidden items-center gap-1 lg:flex">{LANDING_SECTIONS.map(([id, label]) => <Link key={id} to={`/#${id}`} aria-current={onSection(loc, id) ? 'location' : undefined} className={navCls({ isActive: onSection(loc, id) })}>{label}</Link>)}</span>
+            <span className="hidden items-center gap-1 lg:flex">{sections.map(([id, label]) => <Link key={id} to={`/#${id}`} aria-current={onSection(loc, id) ? 'location' : undefined} className={navCls({ isActive: onSection(loc, id) })}>{label}</Link>)}</span>
             {menus.map((m) => <NavMenu key={m.label} label={m.label} items={m.items} />)}
           </nav>
           <div className="flex items-center gap-2">
@@ -322,10 +323,10 @@ export function CustomerLayout() {
           </div>
         </div>
         {/* phones and tablets: the landing page sections as a scrollable row under the logo */}
-        <nav aria-label="Sections" className="no-scrollbar -mt-1 flex gap-1 overflow-x-auto px-3 pb-2 lg:hidden">
+        {!user && <nav aria-label="Sections" className="no-scrollbar -mt-1 flex gap-1 overflow-x-auto px-3 pb-2 lg:hidden">
           <NavLink to={user ? '/home' : '/'} end className={(a) => stripCls(a.isActive && !LANDING_SECTIONS.some(([id]) => onSection(loc, id)))}>Home</NavLink>
-          {LANDING_SECTIONS.map(([id, label]) => <Link key={id} to={`/#${id}`} aria-current={onSection(loc, id) ? 'location' : undefined} className={stripCls(onSection(loc, id))}>{label}</Link>)}
-        </nav>
+          {sections.map(([id, label]) => <Link key={id} to={`/#${id}`} aria-current={onSection(loc, id) ? 'location' : undefined} className={stripCls(onSection(loc, id))}>{label}</Link>)}
+        </nav>}
       </header>
       <VerifyBanner />
       <main className="mx-auto max-w-7xl px-3 py-6 sm:px-4 sm:py-8"><BackButton home={user?.role === 'customer' ? '/home' : '/'} alsoHome={user?.role === 'customer' ? ['/'] : []} /><PageTransition routeKey={loc.pathname}><Outlet /></PageTransition></main>
@@ -335,7 +336,7 @@ export function CustomerLayout() {
           <button type="button" className="absolute inset-0 bg-black/60" aria-label="Close menu" onClick={() => setOpen(false)} />
           <nav className="m-modal relative max-h-[80vh] w-full max-w-md overflow-y-auto rounded-2xl border border-line bg-surface p-4 text-ink shadow-2xl" aria-label="Mobile">
             <NavLink to={user ? '/home' : '/'} end className={sheetCls}>Home</NavLink>
-            <div className="grid grid-cols-2 gap-1">{LANDING_SECTIONS.map(([id, label]) => <Link key={id} to={`/#${id}`} onClick={() => setOpen(false)} className={sheetCls({ isActive: onSection(loc, id) })}>{label}</Link>)}</div>
+            <div className="grid grid-cols-2 gap-1">{sections.map(([id, label]) => <Link key={id} to={`/#${id}`} onClick={() => setOpen(false)} className={sheetCls({ isActive: onSection(loc, id) })}>{label}</Link>)}</div>
             {menus.map((m) => <div key={m.label}><p className="px-3 pt-3 text-xs font-bold uppercase tracking-wider text-muted">{m.label}</p><div className="grid grid-cols-2 gap-1">{m.items.map((it) => <NavLink key={it.to} to={it.to} className={sheetCls}>{it.label}</NavLink>)}</div></div>)}
             {user && <div><p className="px-3 pt-3 text-xs font-bold uppercase tracking-wider text-muted">Account</p><div className="grid grid-cols-2 gap-1">{ACCOUNT_ITEMS.map((it) => <NavLink key={it.to} to={it.to} className={sheetCls}>{it.label}</NavLink>)}</div></div>}
             {user ? <button type="button" className="btn-ghost mt-4 w-full" onClick={() => { setOpen(false); logoutAsk.ask(); }}>Log out</button> : <div className="mt-4 grid grid-cols-2 gap-2"><Link to="/login" className="btn-ghost">Log in</Link><Link to="/register" className="btn-primary">Sign up</Link></div>}
