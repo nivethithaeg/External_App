@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { JusgoError, type JusgoChange, type JusgoClient, type JusgoProfile } from '../src/lib/jusgo.js';
+import { JusgoError, type JusgoClient, type JusgoProfile } from '../src/lib/jusgo.js';
 
 /** An in-memory JusGo partner API that behaves like the real one for the customer-link calls. */
 export function createJusgoFake() {
@@ -7,15 +7,9 @@ export function createJusgoFake() {
   const profiles = new Map<string, JusgoProfile>(); // by email
   const files = new Map<string, { data: Buffer; contentType: string }>(); // by url
   const calls: string[] = [];
-  const pending: JusgoChange[] = []; // what GET /v1/changes hands over next
-  const catalog: { venues: any[] } = { venues: [] }; const busy = new Map<string, { start: string; end: string }[]>(); // GET /v1/venues, availability by JusGo court id
   const newCode = () => `jcl_${crypto.randomBytes(24).toString('hex')}`;
-  const fake: JusgoClient & { requests: typeof requests; profiles: typeof profiles; files: typeof files; calls: string[]; rateLimited: boolean; approve(id: string): string; deny(id: string): void; last(): string; pending: JusgoChange[]; catalog: typeof catalog; busy: typeof busy } = {
-    configured: true, requests, profiles, files, calls, rateLimited: false, pending, catalog, busy,
-    async venues() { calls.push('venues'); return catalog; },
-    async pricing(id) { calls.push(`pricing:${id}`); return { pricing: catalog.venues.flatMap((v: any) => v.playingAreas).find((p: any) => p.id === id)?.pricing ?? null }; },
-    async availability(id) { calls.push(`availability:${id}`); return { busy: busy.get(id) ?? [] }; },
-    async changes(limit = 200) { calls.push('changes'); const page = pending.splice(0, limit); return { changes: page, hasMore: pending.length > 0, nextAfter: null }; },
+  const fake: JusgoClient & { requests: typeof requests; profiles: typeof profiles; files: typeof files; calls: string[]; rateLimited: boolean; approve(id: string): string; deny(id: string): void; last(): string } = {
+    configured: true, requests, profiles, files, calls, rateLimited: false,
     async requestLink(email, ownerCode) {
       calls.push(`request:${email}`); if (ownerCode) calls.push(`ownerCode:${ownerCode}`);
       if (fake.rateLimited) throw new JusgoError(429, 'RATE_LIMITED', 'Too many');

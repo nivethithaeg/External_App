@@ -8,7 +8,6 @@ import { Logo } from '../../components/Logo';
 import { ThemeToggle } from '../../components/Layouts';
 import { useLogoutConfirm } from '../../components/LogoutConfirm';
 import { Badge, Button, Card, ErrorBox, Input, Loading, PageHeader, PasswordInput, QueryBoundary, Select, Stat, Table } from '../../components/ui';
-import { JusgoGuard } from '../../components/JusgoNotices';
 import { DAYS, DURATIONS, durationLabel, fmtDateTime, fmtRange, fmtTime, money, titleCase } from '../../lib/utils';
 import { isIndianMobile, MOBILE_MESSAGE } from '../../lib/phone';
 
@@ -180,18 +179,18 @@ export function StaffBlocks() {
   const go = () => { setErr(''); if (!areaId) return setErr('Choose the playing area'); if (!f.from || !f.to) return setErr('Enter the start and end time'); if (f.to <= f.from) return setErr('The end time must be after the start time'); if (f.reason.trim().length < 2) return setErr('Enter the reason, e.g. Rain or Maintenance'); add.mutate(); };
   return (<div className="space-y-4"><PageHeader title="Block slots" subtitle="Close a slot for maintenance or rain. Customers cannot book it until you open it again." />
     <QueryBoundary q={q}>{(d) => (<>
-      <JusgoGuard venueId={d.areas.find((a) => a.id === areaId)?.venue_id} what="the blocked times of this venue"><Card className="grid gap-3 p-4 sm:grid-cols-2">
-        <div data-jusgo-free className="contents"><Select label="Playing area" value={areaId} onChange={(e) => setF({ ...f, areaId: e.target.value })}>{d.areas.map((a) => <option key={a.id} value={a.id}>{a.venue_name} · {a.name}</option>)}</Select></div>
+      <Card className="grid gap-3 p-4 sm:grid-cols-2">
+        <div className="contents"><Select label="Playing area" value={areaId} onChange={(e) => setF({ ...f, areaId: e.target.value })}>{d.areas.map((a) => <option key={a.id} value={a.id}>{a.venue_name} · {a.name}</option>)}</Select></div>
         <Input label="Date" type="date" min={todayISO()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />
         <Input label="From" type="time" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} />
         <Input label="To" type="time" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} />
         <div className="sm:col-span-2"><Input label="Reason" placeholder="e.g. Rain, Maintenance" maxLength={200} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></div>
         <div className="flex flex-wrap items-center gap-3 sm:col-span-2"><Button loading={add.isPending} onClick={go}>Block slot</Button>{err && <p role="alert" className="text-sm text-danger">{err}</p>}</div>
-      </Card></JusgoGuard>
+      </Card>
       <h2 className="text-xl font-bold">Blocked slots</h2>
       {d.blocks.length === 0 ? <p className="text-sm text-muted">No slots are blocked.</p> : <ul className="space-y-2">{d.blocks.map((b) => (
         <li key={b.id} className="card flex items-center justify-between gap-3 p-3"><span><b className="block">{b.reason || 'Blocked'}</b><span className="text-xs text-muted">{b.venue_name} · {b.area_name} · {fmtRange(b.starts_at, b.ends_at, b.timezone)}</span></span>
-          <JusgoGuard venueId={b.venue_id} what="this blocked time" banner={false}><Button variant="ghost" className="!py-1.5" loading={remove.isPending && remove.variables === b.id} onClick={() => remove.mutate(b.id)}>Open again</Button></JusgoGuard></li>))}</ul>}
+          <Button variant="ghost" className="!py-1.5" loading={remove.isPending && remove.variables === b.id} onClick={() => remove.mutate(b.id)}>Open again</Button></li>))}</ul>}
     </>)}</QueryBoundary></div>);
 }
 

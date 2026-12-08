@@ -737,6 +737,3 @@ tbody tr.row-new { animation: rowNew 2.2s cubic-bezier(.22, 1, .36, 1) both; box
 @keyframes tdRipple { from { transform: translate(-50%, -50%) scale(0); opacity: .28; } to { transform: translate(-50%, -50%) scale(1); opacity: 0; } }
 td.td-ripple { position: relative; overflow: hidden; }
 td.td-ripple::after { content: ''; position: absolute; left: var(--rx); top: var(--ry); width: 260px; height: 260px; border-radius: 50%; background: rgb(var(--brand)); pointer-events: none; animation: tdRipple .6s ease-out forwards; }
-
-/* JusGo-managed venue: its edit controls are read only (JusgoGuard opens "Managed in JusGo" instead) */
-.jusgo-readonly :is(input, select, textarea, button, [role="button"], [role="radio"]):not([data-jusgo-free]):not([data-jusgo-free] *) { cursor: not-allowed; opacity: .6; }
