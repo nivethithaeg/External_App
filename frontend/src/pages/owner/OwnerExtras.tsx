@@ -129,7 +129,7 @@ export function OwnerSyncPage() {
       <PageHeader title="JusGo sync" subtitle="Let JusGo read your PlaynX bookings, so a slot booked here is closed on JusGo too." />
       <div role="note" className="space-y-1 rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm">
         <p><b>Once you make a key, your approved venues are managed in JusGo:</b> venue details and photos, playing areas (courts), slots and opening hours, prices, blocked times, and switching a venue or court off or on are changed only in JusGo.</p>
-        <p className="text-muted">This is JusGo's rule for partner apps (JusGo Partner API, "Changes are made only in JusGo"). Those parts of PlaynX are read only with a <b>JusGo</b> badge; pressing Edit shows <b>Managed in JusGo</b> instead. What you change in JusGo shows up here by itself. A new venue until PlaynX approves it, documents and PlaynX bookings still work here. Remove the key to manage them in PlaynX again.</p>
+        <p className="text-muted">This is JusGo's rule for partner apps (JusGo Partner API, "Changes are made only in JusGo"). Those parts of PlaynX are read only with a <b>JusGo</b> badge; pressing Edit shows <b>Managed in JusGo</b> instead. What you change in JusGo shows up here by itself. This applies only to the venues and playing areas JusGo has connected: every other venue and playing area is yours to manage here, publishing and deactivating included, until JusGo connects it. Documents and PlaynX bookings always work here. Remove the key to manage them in PlaynX again.</p>
       </div>
       <Card className="space-y-3 p-5"><h2 className="text-xl font-bold">1. Fill these in on JusGo</h2>
         <p className="text-sm text-muted">In JusGo, open <b>Booking sync</b> and enter these values.</p>

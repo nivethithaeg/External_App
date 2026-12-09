@@ -6,13 +6,16 @@ const dayAhead = (n: number) => new Date(Date.now() + n * 86400000).toISOString(
 let env: TestEnv;
 beforeAll(async () => { env = await setup(); });
 const locked = (r: any) => { expect(r.status, JSON.stringify(r.body)).toBe(409); expect(r.body.error.code).toBe('managed_in_jusgo'); };
+let court = 0;
+/** JusGo connects a playing area to one of its courts (what JusGo's pairing or a court change leaves behind) */
+const connect = (areaId: string) => env.db.query('INSERT INTO jusgo_area_links (jusgo_court_id, area_id) VALUES ($1,$2)', [`court-${++court}`, areaId]);
 
 describe('venues linked with JusGo are changed in JusGo only', () => {
   it('without a JusGo key nothing is locked; with one, venue, court, slot, price and block changes are refused', async () => {
     const admin = await createAdmin(env); const f: any = await createApprovedVenue(env, admin); const own = f.owner.auth; const day = dayAhead(3);
     const block = () => request(env.app).post(`/api/owner/areas/${f.area.id}/blocks`).set(own).send({ startsAt: ist(day, '10:00'), endsAt: ist(day, '11:00'), reason: 'Rain' });
     const made = (await block().expect(201)).body.block; // not linked yet
-    await request(env.app).post('/api/owner/sync-key').set(own).expect(201);
+    await request(env.app).post('/api/owner/sync-key').set(own).expect(201); await connect(f.area.id);
     const calls = [
       request(env.app).put(`/api/owner/venues/${f.venue.id}`).set(own).send({ name: 'Renamed' }),
       request(env.app).put(`/api/owner/venues/${f.venue.id}/sports`).set(own).send({ sportIds: [f.football.id] }),
@@ -38,7 +41,7 @@ describe('venues linked with JusGo are changed in JusGo only', () => {
     const admin = await createAdmin(env); const f: any = await createApprovedVenue(env, admin); const own = f.owner.auth;
     await request(env.app).post('/api/owner/staff').set(own).send({ fullName: 'Gate Staff', email: 'lock.staff@test.dev', password: 'GatePassword1', permissions: ['BLOCK_SLOTS'] }).expect(201);
     const staff = { Authorization: `Bearer ${(await request(env.app).post('/api/auth/login').send({ email: 'lock.staff@test.dev', password: 'GatePassword1' }).expect(200)).body.token}` };
-    await request(env.app).post('/api/owner/sync-key').set(own).expect(201);
+    await request(env.app).post('/api/owner/sync-key').set(own).expect(201); await connect(f.area.id);
     const day = dayAhead(4);
     locked(await request(env.app).post('/api/staff/blocks').set(staff).send({ areaId: f.area.id, startsAt: ist(day, '10:00'), endsAt: ist(day, '11:00'), reason: 'Rain' }));
     await request(env.app).get('/api/staff/blocks').set(staff).expect(200);
@@ -46,7 +49,7 @@ describe('venues linked with JusGo are changed in JusGo only', () => {
 
   it('photos and switching a venue off or on are locked too; a venue JusGo does not have yet (not approved) stays editable', async () => {
     const admin = await createAdmin(env); const f: any = await createApprovedVenue(env, admin); const own = f.owner.auth;
-    await request(env.app).post('/api/owner/sync-key').set(own).expect(201);
+    await request(env.app).post('/api/owner/sync-key').set(own).expect(201); await connect(f.area.id);
     locked(await request(env.app).post(`/api/owner/venues/${f.venue.id}/unpublish`).set(own));
     locked(await request(env.app).post(`/api/owner/venues/${f.venue.id}/media`).set(own).attach('file', Buffer.from('x'), { filename: 'a.jpg', contentType: 'image/jpeg' }));
     const draft = (await request(env.app).post('/api/owner/venues').set(own).send({ name: 'Draft Arena', address: '9 Hill Road, Erode', city: 'Erode', pincode: '638001', lat: 11.34, lng: 77.71 }).expect(201)).body.venue;
@@ -61,9 +64,21 @@ describe('venues linked with JusGo are changed in JusGo only', () => {
     expect((await request(env.app).get('/api/owner/jusgo-managed').set(f.owner.auth).expect(200)).body).toEqual({ linked: false, venueIds: [], openAreaIds: [] });
   });
 
+  it('an approved venue JusGo has not connected stays the owner\u2019s: edited, deactivated and published here', async () => {
+    const admin = await createAdmin(env); const f: any = await createApprovedVenue(env, admin); const own = f.owner.auth;
+    await request(env.app).post('/api/owner/sync-key').set(own).expect(201);
+    expect((await request(env.app).get('/api/owner/jusgo-managed').set(own).expect(200)).body).toEqual({ linked: true, venueIds: [], openAreaIds: [] });
+    await request(env.app).put(`/api/owner/venues/${f.venue.id}`).set(own).send({ name: 'Own Arena' }).expect(200);
+    await request(env.app).put(`/api/owner/areas/${f.area.id}/default-price`).set(own).send({ basePrice: 700 });
+    await request(env.app).post(`/api/owner/venues/${f.venue.id}/unpublish`).set(own).expect(200);
+    await request(env.app).post(`/api/owner/venues/${f.venue.id}/publish`).set(own).expect(200);
+    await connect(f.area.id); // once JusGo connects it, it is JusGo's
+    locked(await request(env.app).post(`/api/owner/venues/${f.venue.id}/unpublish`).set(own));
+  });
+
   it('a playing area may be added on PlaynX and set up here, photos too, until JusGo connects it; the others stay locked', async () => {
     const admin = await createAdmin(env); const f: any = await createApprovedVenue(env, admin); const own = f.owner.auth; const day = dayAhead(3);
-    await request(env.app).post('/api/owner/sync-key').set(own).expect(201);
+    await request(env.app).post('/api/owner/sync-key').set(own).expect(201); await connect(f.area.id);
     const b = (await request(env.app).post(`/api/owner/venues/${f.venue.id}/areas`).set(own).send({ name: 'Turf B', slotMinutes: 60, minDurationMinutes: 60, maxDurationMinutes: 180, sportIds: [f.football.id], defaultPrice: 500 }).expect(201)).body.area;
     expect((await request(env.app).get('/api/owner/jusgo-managed').set(own)).body.openAreaIds).toEqual([b.id]);
     const price = (id: string) => request(env.app).put(`/api/owner/areas/${id}/default-price`).set(own).send({ basePrice: 600 });

@@ -7,18 +7,20 @@ import { authenticate } from './auth.js';
 /*
  * JusGo's rule (Partner API R4 and R5, "Changes are made only in JusGo"): venue details, photos, playing areas (courts), slots, opening hours,
  * prices and blocked times are changed only in JusGo by the venue owner, never from a partner app, and switching a venue or court off or on too.
- * So once an owner links PlaynX with JusGo (makes a JusGo sync key), PlaynX refuses those changes on every venue JusGo has (one PlaynX approved:
- * status ready or approved, the venues the feed gives JusGo), from the owner and their staff, with code "managed_in_jusgo". The website shows the
- * "Managed in JusGo" pop-up instead. What JusGo sends lands here by itself (lib/jusgoDetails.ts, lib/jusgoBookings.ts).
- * A playing area may be added here too (the owner's choice); until JusGo connects it, it is set up here (OPEN_AREA), then it is JusGo's like the rest.
- * Not locked: the photos of a playing area (the owner's choice: JusGo's courts come without any), a new venue and its setup until PlaynX approves it, documents, the approval steps, and PlaynX's own bookings.
+ * So once an owner links PlaynX with JusGo (makes a JusGo sync key), PlaynX refuses those changes on the venues JusGo has connected, from the
+ * owner and their staff, with code "managed_in_jusgo". The website shows the "Managed in JusGo" pop-up instead. What JusGo sends lands here by
+ * itself (lib/jusgoDetails.ts, lib/jusgoBookings.ts).
+ * Only what JusGo has is JusGo's: a venue PlaynX approved (status ready or approved) with at least one playing area connected to a JusGo court
+ * (jusgo_area_links), and in it only the connected playing areas. Every other venue and playing area is the owner's to manage here, publishing
+ * and deactivating included, until JusGo connects it (OPEN_AREA); then it is JusGo's like the rest.
+ * Not locked either: the photos of a playing area (the owner's choice: JusGo's courts come without any), documents, the approval steps, and PlaynX's own bookings.
  */
 
 export const MANAGED_IN_JUSGO = 'managed_in_jusgo';
 export const IN_JUSGO = `('ready','approved')`; // venue statuses JusGo reads from the PlaynX feed
 
-/** a playing area added on PlaynX that JusGo has not connected yet */
-const OPEN_AREA = (a: string) => `(${a}.added_on_playnx AND NOT EXISTS (SELECT 1 FROM jusgo_area_links l WHERE l.area_id=${a}.id))`;
+/** a playing area JusGo has not connected to one of its courts */
+const OPEN_AREA = (a: string) => `(NOT EXISTS (SELECT 1 FROM jusgo_area_links l WHERE l.area_id=${a}.id))`;
 
 type Find = (q: Queryable, m: RegExpMatchArray, body: any, query?: any) => Promise<string[]>; // the venue ids a request changes
 const rows = async (q: Queryable, sql: string, args: unknown[]) => (await q.query(sql, args)).rows.map((r: any) => r.venue_id as string);
@@ -54,10 +56,11 @@ const STAFF_LOCKED: [string, RegExp, Find][] = [
   ['DELETE', /^\/blocks\/([^/]+)$/, block],
 ];
 
-/** The venues of this owner that are managed in JusGo (none until the owner makes a JusGo sync key). */
+/** The venues of this owner that are managed in JusGo: none until the owner makes a JusGo sync key, then those JusGo has connected. */
 export async function jusgoManagedVenues(q: Queryable, ownerId: string): Promise<string[]> {
   if (!(await q.query('SELECT 1 FROM owner_sync_keys WHERE owner_id=$1', [ownerId])).rows[0]) return [];
-  return rows(q, `SELECT id AS venue_id FROM venues WHERE owner_id=$1 AND status IN ${IN_JUSGO}`, [ownerId]);
+  return rows(q, `SELECT v.id AS venue_id FROM venues v WHERE v.owner_id=$1 AND v.status IN ${IN_JUSGO}
+    AND EXISTS (SELECT 1 FROM playing_areas a JOIN jusgo_area_links l ON l.area_id=a.id WHERE a.venue_id=v.id)`, [ownerId]);
 }
 
 export async function ownerOf(q: Queryable, u: { id: string; role: string }): Promise<string | null> {
