@@ -39,7 +39,7 @@ export async function resolveVenue(q: Queryable, externalId: unknown, jusgoVenue
   const found = (await q.query(`SELECT v.id FROM venues v JOIN users u ON u.id=v.owner_id
       WHERE regexp_replace(lower(v.name), '[^a-z0-9]+', '', 'g') = $1 AND v.status IN ('ready','approved')
         AND (u.jusgo_user_id IS NOT NULL OR EXISTS (SELECT 1 FROM owner_sync_keys k WHERE k.owner_id=v.owner_id))
-        AND NOT EXISTS (SELECT 1 FROM jusgo_venue_links l WHERE l.venue_id=v.id) AND NOT (v.id = ANY($2::uuid[]))
+        AND v.deletion_status IS NULL AND NOT EXISTS (SELECT 1 FROM jusgo_venue_links l WHERE l.venue_id=v.id) AND NOT (v.id = ANY($2::uuid[]))
       LIMIT 2`, [nameKey(name), pairedByJusgo])).rows;
   if (found.length !== 1) return null;
   await q.query('INSERT INTO jusgo_venue_links (jusgo_venue_id, venue_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [String(jusgoVenueId), found[0].id]);

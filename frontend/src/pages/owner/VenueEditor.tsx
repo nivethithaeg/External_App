@@ -36,6 +36,16 @@ export function OwnerVenuesPage() {
     onError: (e) => toast(apiError(e), 'error'),
   });
   const busyOn = (id: string, what: string) => act.isPending && act.variables?.id === id && act.variables?.what === what;
+  // deleting a venue, as a playing area: asked in a pop-up (what happens, its upcoming bookings, a reason for PlaynX), approved by PlaynX
+  const [confirmDel, setConfirmDel] = useState<any | null>(null); const [delReason, setDelReason] = useState('');
+  const delUpcomingQ = useQuery({ queryKey: ['venue-upcoming', confirmDel?.id], enabled: !!confirmDel, queryFn: () => get<{ bookings: any[] }>(`/owner/venues/${confirmDel.id}/upcoming-bookings`) });
+  const delUpcoming = delUpcomingQ.data?.bookings ?? [];
+  const refreshVenues = (id: string) => { qc.invalidateQueries({ queryKey: ['owner-venues'] }); qc.invalidateQueries({ queryKey: ['owner-venue', id] }); qc.invalidateQueries({ queryKey: ['venues'] }); };
+  const remove = useMutation({ mutationFn: (v: { id: string; reason?: string }) => del(`/owner/venues/${v.id}`, v.reason ? { reason: v.reason } : undefined),
+    onSuccess: (_r, v) => { setConfirmDel(null); setDelReason(''); refreshVenues(v.id); toast('Sent to PlaynX for approval. The venue is hidden and closed for booking straight away; its bookings are kept.', 'info'); },
+    onError: (e) => toast(apiError(e), 'error') });
+  const undoDelete = useMutation({ mutationFn: (id: string) => post(`/owner/venues/${id}/cancel-deletion`, {}),
+    onSuccess: (_r, id) => { refreshVenues(id); toast('Delete request cancelled. The venue is back as it was.'); }, onError: (e) => toast(apiError(e), 'error') });
   return (
     <div><PageHeader title="Your venues" subtitle="Create venues, set pricing and publish after approval" actions={<Link to="/owner/venues/new" className="btn-primary">+ Add venue</Link>} />
       {(q.data?.venues.length ?? 0) > 0 && <div className="mb-5 grid gap-3 sm:grid-cols-[1fr_12rem_12rem]">
@@ -44,26 +54,50 @@ export function OwnerVenuesPage() {
         <Select label="Sport" value={sport} onChange={(e) => setSport(e.target.value)}><option value="">All sports</option>{sportOptions.map(([id, name]) => <option key={id} value={String(id)}>{name}</option>)}</Select></div>}
       <QueryBoundary q={q} empty={(d) => d.venues.length === 0 && <Empty title="No venues yet" hint="Add your first turf. You'll upload photos, set prices and operating hours, then submit it for review." action={<Link to="/owner/venues/new" className="btn-primary">Add your first venue</Link>} />}>
         {(d) => d.venues.filter(matches).length === 0 ? <Empty icon="🔎" title="No venues match" hint="Try a different search or clear the filters." /> : <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{d.venues.filter(matches).map((v) => {
-          const live = ['ready', 'approved'].includes(v.status);
+          const deleting = v.deletion_status === 'pending'; // asked to delete: hidden, closed for booking, waiting for PlaynX
+          const live = ['ready', 'approved'].includes(v.status) && !deleting;
           return (
             <article key={v.id} aria-label={v.name} className="card animate-rise flex flex-col overflow-hidden transition hover:border-brand/50" data-greyed={live ? undefined : 'true'}>
               <Link to={`/owner/venues/${v.id}`} className={`block ${live ? '' : 'opacity-60 grayscale'}`}><div className="h-36"><PhotoSlider photos={(v.photos ?? []).map((u: string) => ({ url: u }))} alt={v.name} fallback={<VenueCover src={v.cover_image ?? null} name={v.name} />} /></div>
-                <div className="space-y-1 p-4"><div className="flex items-center justify-between gap-2"><h3 className="text-2xl font-bold">{v.name}</h3>{jusgo.isManaged(v.id) && <JusgoBadge />}<Badge status={v.status}>{STATUS_HELP[v.status]?.label ?? v.status}</Badge></div>
+                <div className="space-y-1 p-4"><div className="flex items-center justify-between gap-2"><h3 className="text-2xl font-bold">{v.name}</h3>{jusgo.isManaged(v.id) && <JusgoBadge />}{deleting ? <Badge status="pending">Delete waiting for approval</Badge> : <Badge status={v.status}>{STATUS_HELP[v.status]?.label ?? v.status}</Badge>}</div>
                   <p className="text-sm text-muted">{v.city} · {v.area_count} area{v.area_count === 1 ? '' : 's'}</p>
+                  {deleting && <p className="text-xs text-muted">You asked to delete this venue. It is hidden and closed for booking while PlaynX reviews the request. Existing bookings are kept.</p>}
+                  {!deleting && v.deletion_note && <p role="alert" className="text-xs text-warn">PlaynX rejected your delete request: {v.deletion_note}</p>}
                   {v.status === 'rejected' && v.rejection_reason && <p className="text-xs text-danger">Rejected: {v.rejection_reason}</p>}
                   {v.status === 'pending' && <p className="text-xs text-muted">Waiting for approval. It cannot be edited until PlaynX reviews it. Customers can book it once it is approved.</p>}
                   {v.status === 'draft' && <p className="text-xs text-muted">Your owner account is approved, but each venue is approved separately. Press <b>Send for approval</b> when it is ready.</p>}</div></Link>
-              <JusgoGuard venueId={v.id} what="switching this venue on or off" banner={false}><div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line p-3">
+              <JusgoGuard venueId={v.id} what="switching this venue on or off, or deleting it" banner={false}><div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line p-3">
+                {deleting ? <Button variant="ghost" className="!py-1.5" loading={undoDelete.isPending && undoDelete.variables === v.id} onClick={() => undoDelete.mutate(v.id)}>Cancel delete request</Button> : <>
                 {v.status === 'pending' && <><button type="button" disabled title="Locked while the venue is under approval" className="btn-ghost !py-1.5 cursor-not-allowed opacity-50">Edit</button><Link to={`/owner/venues/${v.id}`} className="btn-ghost !py-1.5">View</Link></>}
                 {!['pending', 'suspended'].includes(v.status) && <Link to={`/owner/venues/${v.id}`} className="btn-ghost !py-1.5">Edit</Link>}
                 {['draft', 'rejected'].includes(v.status) && <Button className="!py-1.5" loading={busyOn(v.id, 'send-for-approval')} onClick={() => act.mutate({ id: v.id, what: 'send-for-approval' })}>Send for approval</Button>}
                 {v.status === 'ready' && <Button className="!py-1.5" loading={busyOn(v.id, 'publish')} onClick={() => act.mutate({ id: v.id, what: 'publish' })}>Publish</Button>}
                 {v.status === 'approved' && <ConfirmButton variant="ghost" className="!py-1.5" message={`Deactivate ${v.name}? Customers will no longer see or book it. Existing bookings are not affected. You can publish it again any time.`} onConfirm={() => act.mutate({ id: v.id, what: 'unpublish' })}>{busyOn(v.id, 'unpublish') ? 'Deactivating…' : 'Deactivate'}</ConfirmButton>}
                 {v.status === 'suspended' && <span className="text-xs text-muted">Suspended by PlaynX. Contact support.</span>}
+                <Button variant="danger" className="!py-1.5 ml-auto" onClick={() => { setDelReason(''); remove.reset(); setConfirmDel(v); }}>Delete</Button></>}
               </div></JusgoGuard>
             </article>);
         })}</div>}
-      </QueryBoundary></div>
+      </QueryBoundary>
+      <Modal open={!!confirmDel} onClose={() => setConfirmDel(null)} title={confirmDel ? `Delete ${confirmDel.name}?` : ''}>
+        {confirmDel && (<div className="space-y-4 text-sm">
+          <div className="flex items-start gap-3 rounded-2xl bg-danger/10 p-4">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-danger/15 text-lg text-danger" aria-hidden="true">🗑</span>
+            <ul className="space-y-1.5">
+              <li><b>Hidden and closed for booking straight away,</b> with all its playing areas. Customers can't see or book it.</li>
+              <li><b>PlaynX approves the deletion.</b> Until then you can cancel the request and it comes back as it was.</li>
+              <li><b>Its bookings are kept.</b> The booking history stays in your records.</li>
+            </ul>
+          </div>
+          {delUpcomingQ.isLoading ? <p className="text-muted">Checking upcoming bookings…</p> : delUpcoming.length === 0 ? <p className="text-muted">There are no upcoming bookings at this venue.</p> : (
+            <div className="space-y-2"><p className="font-semibold text-warn">{delUpcoming.length === 1 ? 'There is 1 upcoming booking. It is not cancelled: please honour it or cancel it yourself.' : `There are ${delUpcoming.length} upcoming bookings. They are not cancelled: please honour them or cancel them yourself.`}</p>
+              <ul className="max-h-40 divide-y divide-line overflow-auto rounded-xl border border-line">{delUpcoming.map((x) => <li key={x.id} className="flex justify-between gap-2 px-3 py-2"><span><b>{x.customer_name ?? 'Customer'}</b> · {x.area_name} · {x.reference}</span><span className="text-muted">{fmtRange(x.starts_at, x.ends_at)}</span></li>)}</ul></div>)}
+          <Textarea label="Reason (optional, PlaynX sees this)" rows={2} maxLength={300} value={delReason} onChange={(e) => setDelReason(e.target.value)} placeholder="e.g. This ground is closing down" />
+          {remove.isError && <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-danger">{apiError(remove.error)}</p>}
+          <div className="flex flex-wrap justify-end gap-2"><Button variant="ghost" onClick={() => setConfirmDel(null)}>Cancel</Button>
+            <Button variant="danger" loading={remove.isPending} onClick={() => remove.mutate({ id: confirmDel.id, reason: delReason.trim() || undefined })}>Send delete request</Button></div>
+        </div>)}
+      </Modal></div>
   );
 }
 

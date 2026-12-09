@@ -164,7 +164,7 @@ export function staffRoutes(ctx: Ctx) {
     const areas = o.permissions.includes('PLAYING_AREA_VIEW');
     const { rows } = await ctx.db.query(
       `SELECT v.id, v.name, v.address, v.city, v.status, ${areas ? `(SELECT COALESCE(json_agg(json_build_object('id', a.id, 'name', a.name, 'surface', a.surface, 'capacity', a.capacity, 'slotMinutes', a.slot_minutes, 'isActive', a.is_active) ORDER BY a.name), '[]') FROM playing_areas a WHERE a.venue_id=v.id)` : `'[]'::json`} AS areas
-         FROM venues v WHERE v.owner_id=$1${only(o)} ORDER BY v.name`, [o.owner_id]);
+         FROM venues v WHERE v.owner_id=$1${only(o)} AND v.deletion_status IS DISTINCT FROM 'deleted' ORDER BY v.name`, [o.owner_id]);
     res.json({ venues: rows });
   });
   r.get('/dashboard', async (req, res) => {
@@ -174,7 +174,7 @@ export function staffRoutes(ctx: Ctx) {
               count(*) FILTER (WHERE b.status='confirmed' AND upper(b.during) > now())::int AS upcoming,
               count(*) FILTER (WHERE b.checked_in_at IS NOT NULL AND (b.checked_in_at AT TIME ZONE v.timezone)::date = (now() AT TIME ZONE v.timezone)::date)::int AS checked_in_today
          FROM bookings b JOIN venues v ON v.id=b.venue_id WHERE v.owner_id=$1${only(o)} AND b.block_kind IS NULL`, [o.owner_id])).rows[0];
-    const n = (await ctx.db.query(`SELECT (SELECT count(*)::int FROM venues v WHERE v.owner_id=$1${only(o)}) AS venues, (SELECT count(*)::int FROM playing_areas a JOIN venues v ON v.id=a.venue_id WHERE v.owner_id=$1${only(o)}) AS areas`, [o.owner_id])).rows[0];
+    const n = (await ctx.db.query(`SELECT (SELECT count(*)::int FROM venues v WHERE v.owner_id=$1${only(o)} AND v.deletion_status IS DISTINCT FROM 'deleted') AS venues, (SELECT count(*)::int FROM playing_areas a JOIN venues v ON v.id=a.venue_id WHERE v.owner_id=$1${only(o)} AND v.deletion_status IS DISTINCT FROM 'deleted') AS areas`, [o.owner_id])).rows[0];
     res.json({ ...c, ...n });
   });
   r.get('/pricing', async (req, res) => {

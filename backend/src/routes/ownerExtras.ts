@@ -166,6 +166,35 @@ export function adminExtraRoutes(ctx: Ctx) {
     res.json({ id, deletionStatus: b.decision === 'approve' ? 'deleted' : null });
   });
 
+  // ---------------- venues an owner asked to delete (as playing areas above)
+  r.get('/venue-deletions', P('venues'), async (req, res) => {
+    const deletion = parse(z.enum(['pending', 'deleted']).default('pending'), req.query.deletion);
+    const { rows } = await ctx.db.query(
+      `SELECT v.id, v.name, v.city, v.deletion_status AS "deletionStatus", v.deletion_requested_at AS "deletionRequestedAt", v.deletion_reason AS "deletionReason", v.deleted_at AS "deletedAt",
+              u.full_name AS "ownerName", (SELECT count(*)::int FROM playing_areas a WHERE a.venue_id=v.id) AS "areaCount",
+              (SELECT count(*)::int FROM bookings b WHERE b.venue_id=v.id AND b.status IN ('pending','confirmed') AND lower(b.during) > now()) AS "upcomingBookings",
+              (SELECT count(*)::int FROM bookings b WHERE b.venue_id=v.id AND b.status <> 'blocked') AS "totalBookings"
+         FROM venues v JOIN users u ON u.id=v.owner_id WHERE v.deletion_status=$1
+        ORDER BY COALESCE(v.deletion_requested_at, v.deleted_at) DESC LIMIT 300`, [deletion]);
+    res.json({ venues: rows });
+  });
+  /** approve (the venue stays in the database with its playing areas and bookings, closed for good and gone from the owner's lists) or reject the request */
+  r.post('/venues/:id/deletion', P('venues'), async (req, res) => {
+    const id = parse(z.uuid(), req.params.id);
+    const b = parse(z.object({ decision: z.enum(['approve', 'reject']), note: z.string().trim().max(300).optional() })
+      .refine((x) => x.decision === 'approve' || (x.note && x.note.length >= 3), { message: 'Tell the owner why the delete request was rejected', path: ['note'] }), req.body);
+    const v = (await ctx.db.query(b.decision === 'approve'
+      ? `UPDATE venues SET deletion_status='deleted', deleted_at=now(), updated_at=now() WHERE id=$1 AND deletion_status='pending' RETURNING id, name, owner_id`
+      : `UPDATE venues SET deletion_status=NULL, deletion_requested_at=NULL, deletion_reason=NULL, deletion_note=$2, status=COALESCE(status_before_delete, status), status_before_delete=NULL, updated_at=now()
+          WHERE id=$1 AND deletion_status='pending' RETURNING id, name, owner_id`, b.decision === 'approve' ? [id] : [id, b.note])).rows[0];
+    if (!v) throw notFound('No deletion request for this venue');
+    if (b.decision === 'approve') await ctx.db.query('UPDATE playing_areas SET is_active=false WHERE venue_id=$1', [id]);
+    await audit(ctx.db, req, b.decision === 'approve' ? 'admin.venue_deleted' : 'admin.venue_deletion_rejected', 'venue', id, { note: b.note ?? null });
+    await ctx.notifier.notify(v.owner_id, { title: b.decision === 'approve' ? 'Venue deleted' : 'Venue not deleted', type: 'venue_status', data: { link: '/owner/venues' },
+      body: b.decision === 'approve' ? `"${v.name}" is deleted. Its booking history is kept.` : `Your request to delete "${v.name}" was rejected: ${b.note}. It is not deleted and is back as it was.` });
+    res.json({ id, deletionStatus: b.decision === 'approve' ? 'deleted' : null });
+  });
+
   // ---------------- listing changes: edits to live venues waiting for review
   r.get('/listing-changes', P('venues'), async (_req, res) => {
     const { rows } = await ctx.db.query(

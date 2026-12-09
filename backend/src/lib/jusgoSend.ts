@@ -223,7 +223,7 @@ export async function pushJusgoCatalog(ctx: Ctx): Promise<boolean> {
                (SELECT COALESCE(json_agg(sp.name ORDER BY sp.name), '[]') FROM playing_area_sports s JOIN sports sp ON sp.id=s.sport_id WHERE s.playing_area_id=a.id)) ORDER BY a.name, a.id)
                FROM playing_areas a WHERE a.venue_id=v.id AND a.deletion_status IS NULL), '[]') AS "playingAreas"
        FROM venues v JOIN users u ON u.id=v.owner_id
-      WHERE v.status IN ('ready','approved') AND (u.jusgo_user_id IS NOT NULL OR EXISTS (SELECT 1 FROM owner_sync_keys k WHERE k.owner_id=v.owner_id)
+      WHERE v.status IN ('ready','approved') AND v.deletion_status IS NULL AND (u.jusgo_user_id IS NOT NULL OR EXISTS (SELECT 1 FROM owner_sync_keys k WHERE k.owner_id=v.owner_id)
          OR EXISTS (SELECT 1 FROM jusgo_area_links l JOIN playing_areas a ON a.id=l.area_id WHERE a.venue_id=v.id))
       ORDER BY v.id`)).rows;
   const hash = crypto.createHash('sha256').update(JSON.stringify(venues)).digest('hex');

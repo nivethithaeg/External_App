@@ -14,10 +14,11 @@ export interface AreaContext {
 /** `forOwner` skips the "is it live" checks, so an owner can price-check an area before it is published. */
 export async function loadAreaContext(q: Queryable, areaId: string, sportId: number, forOwner = false): Promise<AreaContext> {
   const a = await q.query(
-    `SELECT a.*, v.owner_id, v.name AS venue_name, v.timezone, v.status AS venue_status, v.cancellation_hours, v.discount_percent
+    `SELECT a.*, v.owner_id, v.name AS venue_name, v.timezone, v.status AS venue_status, v.deletion_status AS venue_deletion_status, v.cancellation_hours, v.discount_percent
        FROM playing_areas a JOIN venues v ON v.id = a.venue_id WHERE a.id = $1`, [areaId]);
   if (!a.rows[0]) throw notFound('Playing area not found');
   const r = a.rows[0];
+  if (r.venue_deletion_status) throw new HttpError(409, r.venue_deletion_status === 'deleted' ? 'This venue has been deleted.' : 'This venue is being removed and cannot be booked.', 'venue_deleting'); // owners and staff too
   if (r.deletion_status) throw new HttpError(409, r.deletion_status === 'deleted' ? 'This playing area has been deleted.' : 'This playing area is being removed and cannot be booked.', 'area_deleting'); // owners and staff too
   if (!forOwner && (!r.is_active || r.venue_status !== 'approved' || r.approval_status === 'pending' || r.approval_status === 'rejected')) throw new HttpError(409, 'This area is not open for booking', 'area_unavailable');
   const s = await q.query('SELECT 1 FROM playing_area_sports WHERE playing_area_id=$1 AND sport_id=$2', [areaId, sportId]);

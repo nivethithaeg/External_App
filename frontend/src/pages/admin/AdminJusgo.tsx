@@ -52,13 +52,46 @@ export function AdminListingChanges() {
   );
 }
 
+/* ------------------------------------------------------------- Venue delete requests (shown on the playing area approvals page) */
+function VenueDeletions({ which }: { which: 'pending' | 'deleted' }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['admin-venue-deletions', which], queryFn: () => get<{ venues: any[] }>('/admin/venue-deletions', { deletion: which }), placeholderData: (p) => p });
+  const [ok, setOk] = useState<any | null>(null); const [rej, setRej] = useState<any | null>(null); const [reason, setReason] = useState(''); const [err, setErr] = useState('');
+  const decide = useMutation({ mutationFn: (v: { id: string; decision: 'approve' | 'reject'; note?: string }) => post(`/admin/venues/${v.id}/deletion`, { decision: v.decision, ...(v.note ? { note: v.note } : {}) }),
+    onSuccess: () => { setOk(null); setRej(null); setReason(''); setErr(''); qc.invalidateQueries({ queryKey: ['admin-venue-deletions'] }); }, onError: (e) => setErr(apiError(e)) });
+  const upcomingNote = (n: number) => `${n} upcoming booking${n === 1 ? ' is' : 's are'} not cancelled by this. Make sure the owner honours or cancels ${n === 1 ? 'it' : 'them'}.`;
+  return (<>
+    <QueryBoundary q={q} empty={(d) => d.venues.length === 0 && <Empty icon="✅" title="Nothing to review" hint={which === 'pending' ? 'Requests from owners to delete a venue appear here.' : 'Deleted venues appear here.'} />}>{(d) => <div className="space-y-3">{d.venues.map((v) => (
+      <Card key={v.id} className={`space-y-2 p-4 ${v.deletionStatus === 'deleted' ? 'opacity-70 grayscale' : ''}`}><div className="flex flex-wrap items-center justify-between gap-2"><div><b className="text-lg">{v.name}</b> <Badge status={v.deletionStatus === 'deleted' ? 'rejected' : 'pending'}>{v.deletionStatus === 'deleted' ? 'Deleted' : 'Delete requested'}</Badge>
+        <div className="text-xs text-muted">{v.city} · {v.ownerName} · {v.areaCount} playing area{v.areaCount === 1 ? '' : 's'}</div></div>
+        {v.deletionStatus === 'pending' && <div className="flex gap-2"><Button variant="ghost" onClick={() => { setRej(v); setReason(''); setErr(''); }}>Reject request</Button><Button variant="danger" onClick={() => { setErr(''); setOk(v); }}>Approve delete</Button></div>}</div>
+        {v.deletionReason && <p className="text-sm">Owner's reason: {v.deletionReason}</p>}
+        <p className="text-sm text-muted">{v.totalBookings} booking{v.totalBookings === 1 ? '' : 's'} in its history{v.deletionRequestedAt ? ` · requested ${new Date(v.deletionRequestedAt).toLocaleString('en-IN')}` : ''}{v.deletedAt ? ` · deleted ${new Date(v.deletedAt).toLocaleString('en-IN')}` : ''}</p>
+        {v.deletionStatus === 'pending' && v.upcomingBookings > 0 && <p role="alert" className="rounded-xl bg-warn/10 px-3 py-2 text-sm text-warn">{upcomingNote(v.upcomingBookings)}</p>}
+      </Card>))}</div>}</QueryBoundary>
+    <Modal open={!!ok} onClose={() => setOk(null)} title={ok ? `Delete ${ok.name}?` : ''}>{ok && <div className="space-y-4 text-sm">
+      <p className="text-muted">{ok.city} · {ok.ownerName}</p>
+      <div className="flex items-start gap-3 rounded-2xl bg-danger/10 p-4">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-danger/15 text-lg text-danger" aria-hidden="true">🗑</span>
+        <ul className="space-y-1.5"><li>No one can book this venue or its playing areas anymore.</li><li>It is gone from the owner's venues.</li><li>Its booking history is kept.</li></ul>
+      </div>
+      {ok.deletionReason && <p>Owner's reason: {ok.deletionReason}</p>}
+      {ok.upcomingBookings > 0 && <p role="alert" className="rounded-xl bg-warn/10 px-3 py-2 text-warn">{upcomingNote(ok.upcomingBookings)}</p>}
+      {err && <p role="alert" className="text-danger">{err}</p>}
+      <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setOk(null)}>Cancel</Button><Button variant="danger" loading={decide.isPending} onClick={() => decide.mutate({ id: ok.id, decision: 'approve' })}>Delete venue</Button></div>
+    </div>}</Modal>
+    <Modal open={!!rej} onClose={() => setRej(null)} title={`Reject the delete request for ${rej?.name ?? ''}?`}><div className="space-y-3"><p className="text-sm text-muted">The venue is <b className="text-ink">not deleted</b>. It comes back exactly as it was before the request, and the owner sees your reason.</p><Textarea label="Reason (the owner sees this)" value={reason} onChange={(e) => setReason(e.target.value)} rows={3} />{err && <p role="alert" className="text-sm text-danger">{err}</p>}
+      <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setRej(null)}>Cancel</Button><Button loading={decide.isPending} disabled={reason.trim().length < 3} onClick={() => decide.mutate({ id: rej.id, decision: 'reject', note: reason.trim() })}>Reject request</Button></div></div></Modal>
+  </>);
+}
+
 /* ------------------------------------------------------------- Playing area approvals */
 export function AdminAreaApprovals() {
   const qc = useQueryClient();
-  // the admin email for a delete request links here with ?view=deletions
-  const [status, setStatus] = useState(() => (new URLSearchParams(window.location.search).get('view') === 'deletions' ? 'del:pending' : ''));
-  const delView = status.startsWith('del:');
-  const q = useQuery({ queryKey: ['admin-areas', status], queryFn: () => get<{ areas: any[] }>('/admin/areas', delView ? { deletion: status.slice(4) } : status ? { status } : undefined), placeholderData: (p) => p });
+  // the admin email for a delete request links here with ?view=deletions (a playing area) or ?view=venue-deletions (a venue)
+  const [status, setStatus] = useState(() => { const v = new URLSearchParams(window.location.search).get('view'); return v === 'deletions' ? 'del:pending' : v === 'venue-deletions' ? 'vdel:pending' : ''; });
+  const delView = status.startsWith('del:'); const venueView = status.startsWith('vdel:');
+  const q = useQuery({ queryKey: ['admin-areas', status], enabled: !venueView, queryFn: () => get<{ areas: any[] }>('/admin/areas', delView ? { deletion: status.slice(4) } : status ? { status } : undefined), placeholderData: (p) => p });
   const [delRej, setDelRej] = useState<any | null>(null); const [delOk, setDelOk] = useState<any | null>(null);
   const decideDel = useMutation({ mutationFn: (v: { id: string; decision: 'approve' | 'reject'; note?: string }) => post(`/admin/areas/${v.id}/deletion`, { decision: v.decision, ...(v.note ? { note: v.note } : {}) }),
     onSuccess: () => { setDelRej(null); setDelOk(null); setReason(''); setErr(''); qc.invalidateQueries({ queryKey: ['admin-areas'] }); }, onError: (e) => setErr(apiError(e)) });
@@ -67,8 +100,8 @@ export function AdminAreaApprovals() {
     onSuccess: () => { setRej(null); setReason(''); setErr(''); qc.invalidateQueries({ queryKey: ['admin-areas'] }); }, onError: (e) => setErr(apiError(e)) });
   return (
     <div><PageHeader title="Playing area approvals" subtitle="A new playing area stays hidden from customers until you approve it." />
-      <div className="mb-4 max-w-xs"><Select label="Show" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All</option><option value="pending">Waiting for approval</option><option value="rejected">Rejected</option><option value="approved">Approved</option><option value="del:pending">Delete requests</option><option value="del:deleted">Deleted areas</option></Select></div>
-      <QueryBoundary q={q} empty={(d) => d.areas.length === 0 && <Empty icon="✅" title="Nothing to review" hint={delView ? 'Delete requests from owners appear here.' : 'New playing areas added by owners appear here.'} />}>{(d) => <div className="space-y-3">{d.areas.map((a) => delView ? (
+      <div className="mb-4 max-w-xs"><Select label="Show" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All</option><option value="pending">Waiting for approval</option><option value="rejected">Rejected</option><option value="approved">Approved</option><option value="del:pending">Delete requests</option><option value="del:deleted">Deleted areas</option><option value="vdel:pending">Venue delete requests</option><option value="vdel:deleted">Deleted venues</option></Select></div>
+      {venueView ? <VenueDeletions which={status.slice(5) as 'pending' | 'deleted'} /> : <QueryBoundary q={q} empty={(d) => d.areas.length === 0 && <Empty icon="✅" title="Nothing to review" hint={delView ? 'Delete requests from owners appear here.' : 'New playing areas added by owners appear here.'} />}>{(d) => <div className="space-y-3">{d.areas.map((a) => delView ? (
         <Card key={a.id} className={`space-y-2 p-4 ${a.deletionStatus === 'deleted' ? 'opacity-70 grayscale' : ''}`}><div className="flex flex-wrap items-center justify-between gap-2"><div><b className="text-lg">{a.name}</b> <Badge status={a.deletionStatus === 'deleted' ? 'rejected' : 'pending'}>{a.deletionStatus === 'deleted' ? 'Deleted' : 'Delete requested'}</Badge>
           <div className="text-xs text-muted">{a.venueName}, {a.city} · {a.ownerName}</div></div>
           {a.deletionStatus === 'pending' && <div className="flex gap-2"><Button variant="ghost" onClick={() => { setDelRej(a); setReason(''); setErr(''); }}>Reject request</Button><Button variant="danger" onClick={() => { setErr(''); setDelOk(a); }}>Approve delete</Button></div>}</div>
@@ -80,7 +113,7 @@ export function AdminAreaApprovals() {
           <div className="text-xs text-muted">{a.venueName}, {a.city} · {a.ownerName}</div></div>
           {a.approvalStatus !== 'approved' && <div className="flex gap-2">{a.approvalStatus === 'pending' && <Button variant="ghost" onClick={() => { setRej(a); setReason(''); setErr(''); }}>Reject</Button>}<Button loading={decide.isPending && decide.variables?.id === a.id} onClick={() => decide.mutate({ id: a.id, decision: 'approve' })}>Approve</Button></div>}</div>
           <div className="flex flex-wrap gap-1.5 text-sm">{(a.sports as string[]).map((n) => <span key={n} className="chip">{n}</span>)}{a.capacity && <span className="chip">{a.capacity} players</span>}<span className="chip">{a.priceRules} price rule{a.priceRules === 1 ? '' : 's'}</span></div>
-          {a.approvalNote && <p className="text-sm text-muted">Reason given: {a.approvalNote}</p>}</Card>))}</div>}</QueryBoundary>
+          {a.approvalNote && <p className="text-sm text-muted">Reason given: {a.approvalNote}</p>}</Card>))}</div>}</QueryBoundary>}
       <Modal open={!!delOk} onClose={() => setDelOk(null)} title={delOk ? `Delete ${delOk.name}?` : ''}>{delOk && <div className="space-y-4 text-sm">
         <p className="text-muted">{delOk.venueName}, {delOk.city} · {delOk.ownerName}</p>
         <div className="flex items-start gap-3 rounded-2xl bg-danger/10 p-4">

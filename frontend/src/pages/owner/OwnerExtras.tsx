@@ -32,6 +32,7 @@ export function describeActivity(a: any): string {
     'venue.send_for_approval': `${who} sent ${venue} to PlaynX for approval.`, 'venue.submit': `${who} sent ${venue} to PlaynX for approval.`, 'venue.change_requested': `${who} asked PlaynX to approve changes to ${venue}.`,
     'venue.contact_updated': `${who} changed the contact numbers of ${venue}.`, 'venue.sports_set': `${who} changed the sports offered at ${venue}.`, 'venue.discount': `${who} changed the discount at ${venue}.`,
     'venue.price_adjustment': `${who} added a special-date price change at ${venue}.`, 'venue.price_adjustment_removed': `${who} removed a special-date price change at ${venue}.`, 'venue.geo_video': `${who} added a location video for ${venue}.`,
+    'venue.deletion_requested': `${who} asked PlaynX to delete ${venue}.`, 'venue.deletion_cancelled': `${who} took back the request to delete ${venue}.`,
     'area.deletion_requested': `${who} asked PlaynX to delete ${area}.`, 'area.deletion_cancelled': `${who} took back the request to delete ${area}.`,
     'pricing.update': `${who} changed the prices of ${area}.`, 'pricing.date_updated': `${who} set prices for particular dates on ${area}.`,
     'application.personal_saved': `${who} saved their personal details in the application.`, 'application.business_saved': `${who} saved the business details in the application.`, 'application.identity_saved': `${who} saved the identity documents in the application.`,

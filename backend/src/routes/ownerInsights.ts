@@ -45,8 +45,8 @@ export function ownerInsightRoutes(ctx: Ctx) {
     const nowLocal = `(now() AT TIME ZONE v.timezone)`;
     const q = (sql: string, p: unknown[] = [id]) => ctx.db.query(sql, p);
     const [counts, today, month, upcoming, awaiting, slots, status, schedule, next, popular, tx, venues, d, w, m, y, gtv] = await Promise.all([
-      q(`SELECT (SELECT count(*)::int FROM venues WHERE owner_id=$1) AS venues, (SELECT count(*)::int FROM venues WHERE owner_id=$1 AND status='approved') AS active_venues,
-            (SELECT count(*)::int FROM playing_areas a JOIN venues v ON v.id=a.venue_id WHERE v.owner_id=$1 AND a.deletion_status IS DISTINCT FROM 'deleted') AS areas,
+      q(`SELECT (SELECT count(*)::int FROM venues WHERE owner_id=$1 AND deletion_status IS DISTINCT FROM 'deleted') AS venues, (SELECT count(*)::int FROM venues WHERE owner_id=$1 AND status='approved') AS active_venues,
+            (SELECT count(*)::int FROM playing_areas a JOIN venues v ON v.id=a.venue_id WHERE v.owner_id=$1 AND a.deletion_status IS DISTINCT FROM 'deleted' AND v.deletion_status IS DISTINCT FROM 'deleted') AS areas,
             (SELECT count(*)::int FROM playing_areas a JOIN venues v ON v.id=a.venue_id WHERE v.owner_id=$1 AND a.is_active) AS active_areas`),
       q(`SELECT count(*)::int AS bookings, COALESCE(sum(b.owner_amount),0)::float8 AS revenue FROM bookings b JOIN venues v ON v.id=b.venue_id
           WHERE v.owner_id=$1 AND b.status IN ${LIVE} AND ${local('lower(b.during)')}::date = ${nowLocal}::date`),
@@ -73,7 +73,7 @@ export function ownerInsightRoutes(ctx: Ctx) {
           WHERE v.owner_id=$1 AND b.status IN ${LIVE} GROUP BY a.id, a.name, v.name ORDER BY bookings DESC LIMIT 5`),
       q(`SELECT p.id, p.amount, p.status, p.method, COALESCE(p.paid_at, p.created_at) AS at, b.reference, b.owner_amount FROM payments p JOIN bookings b ON b.id=p.booking_id JOIN venues v ON v.id=b.venue_id
           WHERE v.owner_id=$1 AND p.status <> 'created' ORDER BY COALESCE(p.paid_at, p.created_at) DESC LIMIT 6`),
-      q(`SELECT id, name, city, status, rejection_reason FROM venues WHERE owner_id=$1 ORDER BY created_at DESC`),
+      q(`SELECT id, name, city, status, rejection_reason FROM venues WHERE owner_id=$1 AND deletion_status IS DISTINCT FROM 'deleted' ORDER BY created_at DESC`),
       ...(['day', 'week', 'month', 'year'] as const).map((g) => q(
         `SELECT to_char(date_trunc('${g}', ${local('lower(b.during)')}), '${g === 'year' ? 'YYYY' : g === 'month' ? 'YYYY-MM' : 'YYYY-MM-DD'}') AS period, count(*)::int AS bookings, COALESCE(sum(b.owner_amount),0)::float8 AS revenue
            FROM bookings b JOIN venues v ON v.id=b.venue_id WHERE v.owner_id=$1 AND b.status IN ${LIVE} AND lower(b.during) >= now() - interval '${{ day: '30 days', week: '84 days', month: '365 days', year: '1825 days' }[g]}'
@@ -258,7 +258,7 @@ export function ownerInsightRoutes(ctx: Ctx) {
   r.get('/checklist', async (req, res) => {
     const id = uid(req);
     const op = (await ctx.db.query('SELECT verification_status, bank_account_number FROM owner_profiles WHERE user_id=$1', [id])).rows[0];
-    const v = (await ctx.db.query(`SELECT id, name, status FROM venues WHERE owner_id=$1 AND status <> 'suspended' ORDER BY created_at DESC LIMIT 1`, [id])).rows[0] ?? null;
+    const v = (await ctx.db.query(`SELECT id, name, status FROM venues WHERE owner_id=$1 AND status <> 'suspended' AND deletion_status IS DISTINCT FROM 'deleted' ORDER BY created_at DESC LIMIT 1`, [id])).rows[0] ?? null;
     type Item = { id: string; label: string; done: boolean; link: string };
     const items: Item[] = [
       { id: 'verified', label: 'Business details verified by PlaynX', done: op?.verification_status === 'verified', link: '/owner/account/business' },

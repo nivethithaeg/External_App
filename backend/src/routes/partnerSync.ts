@@ -122,8 +122,8 @@ export function partnerSyncRoutes(ctx: Ctx) {
                   'sportTypes', (SELECT COALESCE(json_agg(sp.name ORDER BY sp.name), '[]') FROM playing_area_sports s JOIN sports sp ON sp.id=s.sport_id WHERE s.playing_area_id=a.id))
                   ORDER BY a.name) FROM playing_areas a WHERE a.venue_id=v.id AND ($1::uuid IS NOT NULL OR a.deletion_status IS DISTINCT FROM 'deleted')), '[]') AS areas
          FROM venues v
-        WHERE CASE WHEN $1::uuid IS NULL THEN true                                            -- no key: every venue, with its status
-                   ELSE v.owner_id = $1::uuid AND v.status IN ('ready','approved') END        -- a key: that owner's approved venues
+        WHERE CASE WHEN $1::uuid IS NULL THEN v.deletion_status IS DISTINCT FROM 'deleted'   -- no key: every venue that is not deleted, with its status
+                   ELSE v.owner_id = $1::uuid AND v.status IN ('ready','approved') AND v.deletion_status IS NULL END -- a key: that owner's approved venues
         ORDER BY v.name`, [req.syncOwnerId]);
     res.json({ venues: rows.map((v: any) => ({
       id: v.id, name: v.name, status: v.status, city: v.city, postalCode: v.pincode, state: v.state, address: v.address, latitude: v.lat, longitude: v.lng, timezone: v.timezone,
@@ -136,8 +136,8 @@ export function partnerSyncRoutes(ctx: Ctx) {
     const { rows } = await ctx.db.query(
       `SELECT a.id, a.venue_id AS "venueId", v.status AS "venueStatus", a.name, (SELECT COALESCE(json_agg(sp.name ORDER BY sp.name), '[]') FROM playing_area_sports s JOIN sports sp ON sp.id=s.sport_id WHERE s.playing_area_id=a.id) AS "sportTypes"
          FROM playing_areas a JOIN venues v ON v.id=a.venue_id
-        WHERE CASE WHEN $1::uuid IS NULL THEN a.deletion_status IS DISTINCT FROM 'deleted'
-                   ELSE a.deletion_status IS NULL AND v.owner_id = $1::uuid AND v.status IN ('ready','approved') END
+        WHERE CASE WHEN $1::uuid IS NULL THEN a.deletion_status IS DISTINCT FROM 'deleted' AND v.deletion_status IS DISTINCT FROM 'deleted'
+                   ELSE a.deletion_status IS NULL AND v.deletion_status IS NULL AND v.owner_id = $1::uuid AND v.status IN ('ready','approved') END
         ORDER BY v.name, a.name`, [req.syncOwnerId]);
     res.json({ playingAreas: rows });
   });

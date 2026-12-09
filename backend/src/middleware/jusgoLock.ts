@@ -39,7 +39,8 @@ const areasIn = (key: 'areaIds' | 'areaId'): Find => (q, _m, b) => {
 
 const OWNER_LOCKED: [string, RegExp, Find][] = [
   ['PUT', /^\/venues\/([^/]+)(\/(sports|facilities|discount))?$/, venue],
-  ['POST', /^\/venues\/([^/]+)\/(price-adjustments|publish|unpublish)$/, venue],
+  ['POST', /^\/venues\/([^/]+)\/(price-adjustments|publish|unpublish|cancel-deletion)$/, venue],
+  ['DELETE', /^\/venues\/([^/]+)$/, venue], // deleting a venue JusGo has is done in JusGo
   ['POST', /^\/venues\/([^/]+)\/media$/, photo],
   ['DELETE', /^\/venues\/([^/]+)\/price-adjustments\/[^/]+$/, venue],
   ['PUT', /^\/areas\/([^/]+)(\/(availability|schedule|pricing|default-price|date-prices))?$/, area],
@@ -59,7 +60,7 @@ const STAFF_LOCKED: [string, RegExp, Find][] = [
 /** The venues of this owner that are managed in JusGo: none until the owner makes a JusGo sync key, then those JusGo has connected. */
 export async function jusgoManagedVenues(q: Queryable, ownerId: string): Promise<string[]> {
   if (!(await q.query('SELECT 1 FROM owner_sync_keys WHERE owner_id=$1', [ownerId])).rows[0]) return [];
-  return rows(q, `SELECT v.id AS venue_id FROM venues v WHERE v.owner_id=$1 AND v.status IN ${IN_JUSGO}
+  return rows(q, `SELECT v.id AS venue_id FROM venues v WHERE v.owner_id=$1 AND v.status IN ${IN_JUSGO} AND v.deletion_status IS DISTINCT FROM 'deleted'
     AND (EXISTS (SELECT 1 FROM playing_areas a JOIN jusgo_area_links l ON l.area_id=a.id WHERE a.venue_id=v.id)
          OR EXISTS (SELECT 1 FROM jusgo_venue_links l WHERE l.venue_id=v.id))`, [ownerId]);
 }

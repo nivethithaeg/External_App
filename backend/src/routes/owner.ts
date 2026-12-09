@@ -39,10 +39,22 @@ export function ownerRoutes(ctx: Ctx) {
   const r = Router();
   r.use(authenticate(ctx), requireRole('owner'), requireActiveOwner(ctx, ['/application', '/activity', '/account/close', '/account/close-info']));
   const uid = (req: any) => req.user!.id as string;
+  // A venue waiting for its deletion, or deleted: nothing about it (or its playing areas) can be changed, except taking the request back.
+  r.use(async (req, _res, next) => {
+    try {
+      if (req.method === 'GET') return next();
+      const v = /^\/venues\/([0-9a-f-]{36})(\/.*)?$/i.exec(req.path); const a = v ? null : /^\/areas\/([0-9a-f-]{36})(\/.*)?$/i.exec(req.path);
+      if (!v && !a) return next();
+      if (v && (v[2] === '/cancel-deletion' || (!v[2] && req.method === 'DELETE'))) return next(); // these answer for themselves
+      const row = (await ctx.db.query(v ? 'SELECT deletion_status FROM venues WHERE id=$1' : 'SELECT v.deletion_status FROM playing_areas x JOIN venues v ON v.id=x.venue_id WHERE x.id=$1', [(v ?? a)![1]])).rows[0];
+      if (row?.deletion_status) throw conflict(row.deletion_status === 'deleted' ? 'This venue is deleted.' : 'This venue is waiting for deletion approval. Cancel the request to change it.', 'venue_deleting');
+      next();
+    } catch (e) { next(e); }
+  });
 
   async function ownVenue(venueId: string, ownerId: string) {
     const v = (await ctx.db.query('SELECT * FROM venues WHERE id=$1', [venueId])).rows[0];
-    if (!v) throw notFound('Venue not found');
+    if (!v || v.deletion_status === 'deleted') throw notFound('Venue not found');
     if (v.owner_id !== ownerId) throw forbidden();
     return v;
   }
@@ -137,7 +149,7 @@ export function ownerRoutes(ctx: Ctx) {
         WHERE v.owner_id=$1 AND ${live} AND lower(b.during) >= date_trunc('month', now())`, [id]),
       ctx.db.query(`SELECT count(*)::int AS n FROM bookings b JOIN venues v ON v.id=b.venue_id WHERE v.owner_id=$1 AND b.status='confirmed' AND upper(b.during) > now()`, [id]),
       ctx.db.query(`SELECT COALESCE(sum(b.owner_amount),0)::float8 AS n FROM bookings b JOIN venues v ON v.id=b.venue_id WHERE v.owner_id=$1 AND b.status='completed'`, [id]),
-      ctx.db.query(`SELECT status, count(*)::int AS n FROM venues WHERE owner_id=$1 GROUP BY status`, [id]),
+      ctx.db.query(`SELECT status, count(*)::int AS n FROM venues WHERE owner_id=$1 AND deletion_status IS DISTINCT FROM 'deleted' GROUP BY status`, [id]),
       ctx.db.query(`SELECT to_char(d, 'YYYY-MM-DD') AS day, COALESCE(sum(b.owner_amount),0)::float8 AS earnings, count(b.id)::int AS bookings
         FROM generate_series(date_trunc('day', now()) - interval '13 days', date_trunc('day', now()), interval '1 day') d
         LEFT JOIN (SELECT b.* FROM bookings b JOIN venues v ON v.id=b.venue_id WHERE v.owner_id=$1 AND ${live}) b ON date_trunc('day', lower(b.during)) = d
@@ -158,7 +170,7 @@ export function ownerRoutes(ctx: Ctx) {
          (SELECT COALESCE(jsonb_agg(DISTINCT jsonb_build_object('id', sp.id, 'name', sp.name)), '[]'::jsonb) FROM playing_areas a JOIN playing_area_sports s ON s.playing_area_id=a.id JOIN sports sp ON sp.id=s.sport_id WHERE a.venue_id=v.id) AS sports,
          (SELECT url FROM venue_images i WHERE i.venue_id=v.id AND i.area_id IS NULL AND i.kind='image' ORDER BY i.is_cover DESC, i.sort_order LIMIT 1) AS cover_image,
          (SELECT COALESCE(json_agg(x.url), '[]'::json) FROM (SELECT url FROM venue_images i WHERE i.venue_id=v.id AND i.area_id IS NULL AND i.kind='image' AND NOT i.is_pending AND NOT i.delete_requested ORDER BY i.is_cover DESC, i.sort_order LIMIT 8) x) AS photos
-       FROM venues v WHERE v.owner_id=$1 ORDER BY v.created_at DESC`, [uid(req)]);
+       FROM venues v WHERE v.owner_id=$1 AND v.deletion_status IS DISTINCT FROM 'deleted' ORDER BY v.created_at DESC`, [uid(req)]);
     res.json({ venues: rows });
   });
 
@@ -350,6 +362,42 @@ export function ownerRoutes(ctx: Ctx) {
     await ctx.db.query(`UPDATE venues SET status='ready', updated_at=now() WHERE id=$1`, [v.id]);
     await audit(ctx.db, req, 'venue.unpublish', 'venue', v.id);
     res.json({ status: 'ready' });
+  });
+
+  /** the venue's upcoming confirmed bookings, shown before the owner asks to delete it */
+  r.get('/venues/:id/upcoming-bookings', async (req, res) => {
+    const v = await ownVenue(parse(z.uuid(), req.params.id), uid(req));
+    const { rows } = await ctx.db.query(
+      `SELECT b.id, b.reference, lower(b.during) AS starts_at, upper(b.during) AS ends_at, b.total::float8 AS total, COALESCE(u.full_name, b.walkin_name) AS customer_name, a.name AS area_name
+         FROM bookings b JOIN playing_areas a ON a.id=b.area_id LEFT JOIN users u ON u.id=b.customer_id
+        WHERE b.venue_id=$1 AND b.status='confirmed' AND upper(b.during) > now() ORDER BY lower(b.during) LIMIT 200`, [v.id]);
+    res.json({ bookings: rows });
+  });
+  /**
+   * Delete a venue, as a playing area: it is hidden from customers and closed for booking at once (with all its playing areas), and an
+   * admin approves the deletion. The venue, its playing areas and all their bookings stay in the database.
+   */
+  r.delete('/venues/:id', async (req, res) => {
+    const v = await ownVenue(parse(z.uuid(), req.params.id), uid(req));
+    const b = parse(z.object({ reason: z.string().trim().max(300).optional() }).default({}), req.body ?? {});
+    if (v.deletion_status === 'pending') throw conflict('This venue is already waiting for deletion approval.', 'deletion_pending');
+    const upcoming = (await ctx.db.query(`SELECT count(*)::int AS n FROM bookings WHERE venue_id=$1 AND status IN ('pending','confirmed') AND lower(during) > now()`, [v.id])).rows[0].n;
+    // a published venue is unpublished (hidden everywhere customers look); its status comes back if the request is cancelled or turned down
+    await ctx.db.query(`UPDATE venues SET deletion_status='pending', deletion_requested_at=now(), deletion_reason=$2, deletion_note=NULL, status_before_delete=status,
+        status=CASE WHEN status='approved' THEN 'ready' ELSE status END, updated_at=now() WHERE id=$1`, [v.id, b.reason ?? null]);
+    await audit(ctx.db, req, 'venue.deletion_requested', 'venue', v.id, { upcoming });
+    await ctx.notifier.notifyAdmins('venues', { title: 'Venue deletion requested', type: 'admin_venue_deletion', email: true, data: { link: '/admin/area-approvals?view=venue-deletions' },
+      body: `${req.user!.fullName} asked to delete the venue "${v.name}".${upcoming ? ` It has ${upcoming} upcoming booking${upcoming === 1 ? '' : 's'}.` : ''}${b.reason ? ` Reason: ${b.reason}` : ''}` });
+    res.status(202).json({ deletionStatus: 'pending', upcomingBookings: upcoming });
+  });
+  /** take back a venue deletion request that an admin has not decided yet: the venue is back as it was */
+  r.post('/venues/:id/cancel-deletion', async (req, res) => {
+    const v = await ownVenue(parse(z.uuid(), req.params.id), uid(req));
+    const { rows } = await ctx.db.query(`UPDATE venues SET deletion_status=NULL, deletion_requested_at=NULL, deletion_reason=NULL, status=COALESCE(status_before_delete, status), status_before_delete=NULL, updated_at=now()
+      WHERE id=$1 AND deletion_status='pending' RETURNING id, status`, [v.id]);
+    if (!rows[0]) throw conflict('There is no deletion request to cancel.', 'no_request');
+    await audit(ctx.db, req, 'venue.deletion_cancelled', 'venue', v.id);
+    res.json({ deletionStatus: null, status: rows[0].status });
   });
 
   r.post('/venues/:id/submit', async (req, res) => {
