@@ -37,6 +37,15 @@ describe('venues linked with JusGo are changed in JusGo only', () => {
     await request(env.app).delete(`/api/owner/blocks/${made.id}`).set(own).expect(204);
   });
 
+  it('an owner linked with their JusGo account but without a JusGo key: a venue JusGo has connected is managed in JusGo too', async () => {
+    const admin = await createAdmin(env); const f: any = await createApprovedVenue(env, admin); const own = f.owner.auth;
+    await connect(f.area.id);
+    expect((await request(env.app).get('/api/owner/jusgo-managed').set(own).expect(200)).body).toEqual({ linked: false, venueIds: [], openAreaIds: [] });
+    await env.db.query(`UPDATE users SET jusgo_user_id='jusgo-user-only' WHERE id=$1`, [f.venue.owner_id]);
+    expect((await request(env.app).get('/api/owner/jusgo-managed').set(own).expect(200)).body).toEqual({ linked: true, venueIds: [f.venue.id], openAreaIds: [] });
+    locked(await request(env.app).put(`/api/owner/venues/${f.venue.id}`).set(own).send({ name: 'Renamed' }));
+  });
+
   it('staff of a linked owner cannot block slots either', async () => {
     const admin = await createAdmin(env); const f: any = await createApprovedVenue(env, admin); const own = f.owner.auth;
     await request(env.app).post('/api/owner/staff').set(own).send({ fullName: 'Gate Staff', email: 'lock.staff@test.dev', password: 'GatePassword1', permissions: ['BLOCK_SLOTS'] }).expect(201);

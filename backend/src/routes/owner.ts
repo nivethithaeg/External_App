@@ -591,7 +591,7 @@ export function ownerRoutes(ctx: Ctx) {
     const photoUrl = f ? await ctx.storage.upload(`venues/${v.id}`, '', f.buffer, f.type) : null;
     const a = await ctx.db.tx(async (q) => {
       const a = (await q.query(
-        `INSERT INTO playing_areas (venue_id, name, surface, capacity, slot_minutes, min_duration_minutes, max_duration_minutes, is_active, environment, roof_type, advance_booking_days, instant_booking, approval_status, turf_shape, added_on_playnx) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$13, EXISTS (SELECT 1 FROM owner_sync_keys WHERE owner_id=$14)) RETURNING *`,
+        `INSERT INTO playing_areas (venue_id, name, surface, capacity, slot_minutes, min_duration_minutes, max_duration_minutes, is_active, environment, roof_type, advance_booking_days, instant_booking, approval_status, turf_shape, added_on_playnx) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$13, EXISTS (SELECT 1 FROM users u WHERE u.id=$14 AND (u.jusgo_user_id IS NOT NULL OR EXISTS (SELECT 1 FROM owner_sync_keys k WHERE k.owner_id=u.id)))) RETURNING *`,
         [v.id, b.name, b.surface ?? null, b.capacity ?? null, b.slotMinutes, b.minDurationMinutes, b.maxDurationMinutes, b.isActive, b.environment ?? null, b.roofType ?? null, b.advanceBookingDays ?? null, b.instantBooking ?? true, b.turfShape ?? null, uid(req)])).rows[0];
       await assertVenueSports(q, v.id, b.sportIds);
       await saveSports(q, a.id, b.sportIds);

@@ -7,7 +7,7 @@ import { authenticate } from './auth.js';
 /*
  * JusGo's rule (Partner API R4 and R5, "Changes are made only in JusGo"): venue details, photos, playing areas (courts), slots, opening hours,
  * prices and blocked times are changed only in JusGo by the venue owner, never from a partner app, and switching a venue or court off or on too.
- * So once an owner links PlaynX with JusGo (makes a JusGo sync key), PlaynX refuses those changes on the venues JusGo has connected, from the
+ * So once an owner links PlaynX with JusGo (makes a JusGo sync key or links their JusGo account), PlaynX refuses those changes on the venues JusGo has connected, from the
  * owner and their staff, with code "managed_in_jusgo". The website shows the "Managed in JusGo" pop-up instead. What JusGo sends lands here by
  * itself (lib/jusgoDetails.ts, lib/jusgoBookings.ts).
  * Only what JusGo has is JusGo's: a venue PlaynX approved (status ready or approved) with at least one playing area connected to a JusGo court
@@ -57,9 +57,14 @@ const STAFF_LOCKED: [string, RegExp, Find][] = [
   ['DELETE', /^\/blocks\/([^/]+)$/, block],
 ];
 
-/** The venues of this owner that are managed in JusGo: none until the owner makes a JusGo sync key, then those JusGo has connected. */
+/** An owner is linked with JusGo with a JusGo sync key or a JusGo account linked to theirs (users.jusgo_user_id), as for pairing (lib/jusgoDetails.ts). */
+export async function linkedWithJusgo(q: Queryable, ownerId: string): Promise<boolean> {
+  return !!(await q.query(`SELECT 1 FROM users u WHERE u.id=$1 AND (u.jusgo_user_id IS NOT NULL OR EXISTS (SELECT 1 FROM owner_sync_keys k WHERE k.owner_id=u.id))`, [ownerId])).rows[0];
+}
+
+/** The venues of this owner that are managed in JusGo: none until the owner is linked with JusGo, then those JusGo has connected. */
 export async function jusgoManagedVenues(q: Queryable, ownerId: string): Promise<string[]> {
-  if (!(await q.query('SELECT 1 FROM owner_sync_keys WHERE owner_id=$1', [ownerId])).rows[0]) return [];
+  if (!(await linkedWithJusgo(q, ownerId))) return [];
   return rows(q, `SELECT v.id AS venue_id FROM venues v WHERE v.owner_id=$1 AND v.status IN ${IN_JUSGO} AND v.deletion_status IS DISTINCT FROM 'deleted'
     AND (EXISTS (SELECT 1 FROM playing_areas a JOIN jusgo_area_links l ON l.area_id=a.id WHERE a.venue_id=v.id)
          OR EXISTS (SELECT 1 FROM jusgo_venue_links l WHERE l.venue_id=v.id))`, [ownerId]);
@@ -100,7 +105,7 @@ export function jusgoManagedRoute(ctx: Ctx) {
       const ownerId = await ownerOf(ctx.db, req.user!);
       const venueIds = ownerId ? await jusgoManagedVenues(ctx.db, ownerId) : [];
       const openAreaIds = venueIds.length ? (await ctx.db.query(`SELECT a.id FROM playing_areas a WHERE a.venue_id = ANY($1) AND ${OPEN_AREA('a')}`, [venueIds])).rows.map((r: any) => r.id) : [];
-      res.json({ linked: !!ownerId && !!(await ctx.db.query('SELECT 1 FROM owner_sync_keys WHERE owner_id=$1', [ownerId])).rows[0], venueIds, openAreaIds });
+      res.json({ linked: !!ownerId && (await linkedWithJusgo(ctx.db, ownerId)), venueIds, openAreaIds });
     } catch (e) { next(e); }
   }] as const;
 }
