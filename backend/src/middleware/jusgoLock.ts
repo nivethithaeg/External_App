@@ -11,7 +11,7 @@ import { authenticate } from './auth.js';
  * owner and their staff, with code "managed_in_jusgo". The website shows the "Managed in JusGo" pop-up instead. What JusGo sends lands here by
  * itself (lib/jusgoDetails.ts, lib/jusgoBookings.ts).
  * Only what JusGo has is JusGo's: a venue PlaynX approved (status ready or approved) with at least one playing area connected to a JusGo court
- * (jusgo_area_links), and in it only the connected playing areas. Every other venue and playing area is the owner's to manage here, publishing
+ * (jusgo_area_links) or paired with a JusGo venue by its name (jusgo_venue_links), and in it only the connected playing areas. Every other venue and playing area is the owner's to manage here, publishing
  * and deactivating included, until JusGo connects it (OPEN_AREA); then it is JusGo's like the rest.
  * Not locked either: the photos of a playing area (the owner's choice: JusGo's courts come without any), documents, the approval steps, and PlaynX's own bookings.
  */
@@ -60,7 +60,8 @@ const STAFF_LOCKED: [string, RegExp, Find][] = [
 export async function jusgoManagedVenues(q: Queryable, ownerId: string): Promise<string[]> {
   if (!(await q.query('SELECT 1 FROM owner_sync_keys WHERE owner_id=$1', [ownerId])).rows[0]) return [];
   return rows(q, `SELECT v.id AS venue_id FROM venues v WHERE v.owner_id=$1 AND v.status IN ${IN_JUSGO}
-    AND EXISTS (SELECT 1 FROM playing_areas a JOIN jusgo_area_links l ON l.area_id=a.id WHERE a.venue_id=v.id)`, [ownerId]);
+    AND (EXISTS (SELECT 1 FROM playing_areas a JOIN jusgo_area_links l ON l.area_id=a.id WHERE a.venue_id=v.id)
+         OR EXISTS (SELECT 1 FROM jusgo_venue_links l WHERE l.venue_id=v.id))`, [ownerId]);
 }
 
 export async function ownerOf(q: Queryable, u: { id: string; role: string }): Promise<string | null> {

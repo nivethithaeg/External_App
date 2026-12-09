@@ -286,9 +286,11 @@ async function countShared(ctx: Ctx, venues: any[]) {
   const courts = venues.flatMap((v) => v.playingAreas ?? []);
   const ids = async (table: 'venues' | 'playing_areas', list: unknown[]) => new Set((await ctx.db.query(`SELECT id::text AS id FROM ${table} WHERE id::text = ANY($1)`, [list.filter(isUuid)])).rows.map((r: any) => r.id as string));
   const ours = await ids('venues', venues.map((v) => v.externalId));
+  // paired by PlaynX by the venue's name (jusgo_venue_links) counts as paired too
+  const byName = new Set((await ctx.db.query('SELECT jusgo_venue_id FROM jusgo_venue_links WHERE jusgo_venue_id = ANY($1)', [venues.map((v) => String(v.id))])).rows.map((r: any) => r.jusgo_venue_id as string));
   const resolved = await Promise.all(courts.map((c) => resolveArea(ctx.db, c.externalId, c.id)));
   const areas = await ids('playing_areas', resolved);
-  return { venues: venues.length, venuesPaired: venues.filter((v) => ours.has(v.externalId)).length, courts: courts.length, courtsPaired: resolved.filter((id) => id && areas.has(id)).length,
+  return { venues: venues.length, venuesPaired: venues.filter((v) => ours.has(v.externalId) || byName.has(String(v.id))).length, courts: courts.length, courtsPaired: resolved.filter((id) => id && areas.has(id)).length,
     courtsWithUnknownId: courts.filter((c, i) => c.externalId && !(resolved[i] && areas.has(resolved[i]!))).length, courtsPriced: courts.filter((c) => Number(c.pricing?.pricePerHour) > 0).length };
 }
 

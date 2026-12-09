@@ -23,6 +23,29 @@ export async function resolveArea(q: Queryable, externalId: unknown, jusgoCourtI
   return (await q.query('SELECT area_id FROM jusgo_area_links WHERE jusgo_court_id=$1', [String(jusgoCourtId)])).rows[0]?.area_id ?? null;
 }
 
+/** a venue name as compared for pairing: case, spaces and punctuation ignored ("Arena-1" is "arena 1") */
+const nameKey = (v: unknown) => (typeof v === 'string' ? v.toLowerCase().replace(/[^a-z0-9]+/g, '') : '');
+
+/**
+ * The PlaynX venue for a JusGo venue: our id once JusGo paired it, else the one PlaynX paired it with before (jusgo_venue_links), else
+ * (when a name is given) the only PlaynX venue JusGo may have with the same name: approved, its owner linked with JusGo, not paired with
+ * another JusGo venue. That pair is kept. No venue or more than one with that name: nothing is guessed.
+ */
+export async function resolveVenue(q: Queryable, externalId: unknown, jusgoVenueId: unknown, name?: unknown, pairedByJusgo: string[] = []): Promise<string | null> {
+  if (isUuid(externalId)) return externalId;
+  if (!jusgoVenueId) return null;
+  const known = (await q.query('SELECT venue_id FROM jusgo_venue_links WHERE jusgo_venue_id=$1', [String(jusgoVenueId)])).rows[0]?.venue_id;
+  if (known || !nameKey(name)) return known ?? null;
+  const found = (await q.query(`SELECT v.id FROM venues v JOIN users u ON u.id=v.owner_id
+      WHERE regexp_replace(lower(v.name), '[^a-z0-9]+', '', 'g') = $1 AND v.status IN ('ready','approved')
+        AND (u.jusgo_user_id IS NOT NULL OR EXISTS (SELECT 1 FROM owner_sync_keys k WHERE k.owner_id=v.owner_id))
+        AND NOT EXISTS (SELECT 1 FROM jusgo_venue_links l WHERE l.venue_id=v.id) AND NOT (v.id = ANY($2::uuid[]))
+      LIMIT 2`, [nameKey(name), pairedByJusgo])).rows;
+  if (found.length !== 1) return null;
+  await q.query('INSERT INTO jusgo_venue_links (jusgo_venue_id, venue_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [String(jusgoVenueId), found[0].id]);
+  return found[0].id as string;
+}
+
 /** A court created on JusGo in a venue paired with PlaynX: a PlaynX playing area of the same name (an existing one if the name matches). */
 async function createAreaFor(q: Queryable, venueId: string, court: any, active = true): Promise<string | null> {
   const name = str(court?.name, 100);
@@ -233,13 +256,14 @@ export async function applyJusgoDetailChange(ctx: Ctx, c: JusgoChange): Promise<
   const nv: Record<string, any> = {};
   for (const k of c.changedFields ?? []) nv[k] = c.newValues?.[k];
   if (c.type.startsWith('venue.')) {
-    if (!isUuid(c.externalVenueId)) return false;
-    if (c.type === 'venue.deleted') { nv.is_active = false; await ctx.db.query('UPDATE playing_areas SET is_active=false WHERE venue_id=$1', [c.externalVenueId]); }
-    await ctx.db.tx((q) => applyVenue(q, c.externalVenueId!, nv));
+    const venueId = await resolveVenue(ctx.db, c.externalVenueId, c.venueId);
+    if (!venueId) return false;
+    if (c.type === 'venue.deleted') { nv.is_active = false; await ctx.db.query('UPDATE playing_areas SET is_active=false WHERE venue_id=$1', [venueId]); }
+    await ctx.db.tx((q) => applyVenue(q, venueId, nv));
     return true;
   }
   if (c.type === 'playing_area.created') { // a court the owner added in JusGo, not shared with us yet (R27): added here with the same name, not sold until JusGo connects it
-    const venueId = c.externalVenueId;
+    const venueId = await resolveVenue(ctx.db, c.externalVenueId, c.venueId);
     if (!isUuid(venueId) || !c.playingAreaId || !(await ctx.db.query('SELECT 1 FROM venues WHERE id=$1', [venueId])).rows[0]) return false;
     if (await resolveArea(ctx.db, c.externalPlayingAreaId, c.playingAreaId)) return true;
     await ctx.db.tx(async (q) => {
@@ -277,11 +301,14 @@ export async function applyJusgoDetailChange(ctx: Ctx, c: JusgoChange): Promise<
 
 /** Every minute: the details in GET /v1/venues (venue, address, courts, sports, prices) onto PlaynX. */
 export async function applyJusgoCatalog(ctx: Ctx, venues: any[]) {
+  const pairedByJusgo = (venues ?? []).map((v) => v.externalId).filter(isUuid);
   for (const v of venues ?? []) {
-    if (isUuid(v.externalId)) await ctx.db.tx((q) => applyVenue(q, v.externalId, v));
+    // JusGo's pair, else PlaynX's own by the venue's name
+    const venueId = await ctx.db.tx((q) => resolveVenue(q, v.externalId, v.id, v.venue_name ?? v.name, pairedByJusgo));
+    if (venueId) await ctx.db.tx((q) => applyVenue(q, venueId, v));
     for (const pa of v.playingAreas ?? []) await ctx.db.tx(async (q) => {
-      // a court JusGo has not paired with ours: if its venue is ours, it was added on JusGo, so add it here too
-      const areaId = (await resolveArea(q, pa.externalId, pa.id)) ?? (isUuid(v.externalId) ? await createAreaFor(q, v.externalId, pa) : null);
+      // a court JusGo has not paired with ours: if its venue is ours, it is our playing area of the same name, or one added on JusGo, added here too
+      const areaId = (await resolveArea(q, pa.externalId, pa.id)) ?? (venueId ? await createAreaFor(q, venueId, pa) : null);
       if (areaId && isUuid(pa.externalId)) await linkArea(q, String(pa.id), areaId);
       if (areaId) await applyCourt(q, areaId, pa);
     });
