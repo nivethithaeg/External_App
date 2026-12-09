@@ -14,7 +14,7 @@ import { useToast } from '../lib/toast';
 import { get, post } from '../lib/api';
 import { useNotificationSocket } from '../lib/socket';
 import { cx } from '../lib/utils';
-import { Loading } from './ui';
+import { Loading, Modal } from './ui';
 
 export function ThemeToggle() {
   const { theme, toggle } = useTheme();
@@ -183,6 +183,7 @@ const footLink = 'inline-block text-sm text-white/70 transition duration-200 hov
 /** The customer-facing footer: only customer pages. Owner and admin portals are not linked from here. */
 function CustomerFooter({ loggedIn, hasOffers }: { loggedIn: boolean; hasOffers: boolean }) {
   const app = useInstallApp();
+  const [iosHelp, setIosHelp] = useState(false);
   const col = (label: string, items: [string, string][]) => (
     <FooterColumn title={label}><nav aria-label={label}><ul className="space-y-3">{items.map(([t, to]) => <li key={t}><Link className={footLink} to={to}>{t}</Link></li>)}</ul></nav></FooterColumn>);
   return (
@@ -209,10 +210,20 @@ function CustomerFooter({ loggedIn, hasOffers }: { loggedIn: boolean; hasOffers:
       <div className="border-t border-white/10">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 py-5 text-xs sm:flex-row">
           <p>© {new Date().getFullYear()} PlaynX. All rights reserved.</p>
-          {app.canInstall && <button type="button" onClick={app.install} className="rounded-full border border-[#A100FF]/60 px-4 py-1.5 font-semibold text-white transition hover:bg-[#7200FF]/30 active:scale-95">⬇ Install the app</button>}
+          {(app.canInstall || app.iosSteps) && <button type="button" onClick={app.canInstall ? app.install : () => setIosHelp(true)} className="rounded-full border border-[#A100FF]/60 px-4 py-1.5 font-semibold text-white transition hover:bg-[#7200FF]/30 active:scale-95">⬇ Install the app</button>}
           <p className="font-semibold text-white/80">Made for the love of <span className="text-[#C9A6FF]">sports</span>.</p>
         </div>
       </div>
+      {/* Safari on iPhone and iPad never offers to install a site: it is added from the Share menu */}
+      <Modal open={iosHelp} onClose={() => setIosHelp(false)} title="Install PlaynX on your iPhone">
+        <ol className="list-decimal space-y-3 pl-5 text-sm leading-relaxed">
+          <li>Open this page in <b>Safari</b>.</li>
+          <li>Tap the <b>Share</b> button <span aria-hidden="true" className="inline-block rounded border border-current px-1 text-xs">⬆</span> at the bottom of the screen (at the top on an iPad).</li>
+          <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
+          <li>Tap <b>Add</b>. PlaynX now opens from your Home Screen like an app.</li>
+        </ol>
+        <div className="mt-5 flex justify-end"><button type="button" className="btn-primary" onClick={() => setIosHelp(false)}>Got it</button></div>
+      </Modal>
     </footer>
   );
 }

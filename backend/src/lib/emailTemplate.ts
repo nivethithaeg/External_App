@@ -4,6 +4,9 @@
  * the message, a details box with an icon over each item, one button, a "Your Sports, Your Game!" row of sports,
  * and a navy footer with the website, support email and phone, Privacy Policy and Terms of Service.
  * Email clients ignore most modern CSS, so this is table-based with inline styles and solid colour fallbacks.
+ * It fits a phone (iPhone Mail, Gmail) without media queries: details at most 3 a row, the sports in two rows of 4, the footer
+ * contacts one a line. A small <style> only improves it where supported (smaller heading, stacked footer), keeps iPhone Mail
+ * from recolouring it in dark mode, and stops it turning dates and numbers into blue links.
  * Every picture is loaded from the website (APP_URL/email/..., the files in frontend/public/email), not attached:
  * attached pictures show inside the design but many mail apps also list them under the email as separate files.
  * Pictures used by earlier versions of the design stay in that folder so emails already sent still show them.
@@ -100,35 +103,42 @@ export function renderEmail(e: EmailInput): string {
   const LIGHT = '#C9B2FF'; // purple that reads on the navy footer
   const SOFT = '#F3EEFE';
 
-  const details = e.details?.length ? `
-  <tr><td style="padding:18px 40px 0">
+  // items side by side, at most 3 a row (4 items make two rows of 2) so each still has room on a phone
+  const items = e.details ?? [];
+  const perRow = items.length === 4 ? 2 : Math.min(3, items.length);
+  const detailRows = Array.from({ length: Math.ceil(items.length / (perRow || 1)) }, (_, r) => items.slice(r * perRow, r * perRow + perRow));
+  const details = items.length ? `
+  <tr><td class="px" style="padding:18px 40px 0">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${SOFT};border-radius:20px">
       <tr><td align="center" style="padding:18px 18px 0;font:700 17px ${FONT};color:${NAVY}">${esc(e.detailsTitle ?? 'Booking Details')}</td></tr>
-      <tr><td style="padding:20px 10px">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-          ${e.details.map(([k, v], i) => { const icon = detailIcon(k); return `<td align="center" valign="top" width="${Math.floor(100 / e.details!.length)}%" style="padding:2px 10px;${i ? `border-left:1px solid ${LINE};` : ''}">
-            ${icon ? `<img src="${img(icon)}" width="40" height="40" alt="" style="display:block;margin:0 auto 10px;border:0">` : ''}
-            <div style="font:700 15px ${FONT};color:${INK}">${esc(k)}</div>
-            <div style="font:400 14px/1.4 ${FONT};color:${INK};padding-top:4px">${esc(v)}</div></td>`; }).join('')}
-        </tr></table>
+      <tr><td style="padding:14px 6px 20px">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${detailRows.map((row) => `<tr>
+          ${row.map(([k, v], i) => { const icon = detailIcon(k); return `<td align="center" valign="top" width="${Math.floor(100 / perRow)}%" style="padding:8px 8px;${i ? `border-left:1px solid ${LINE};` : ''}word-break:break-word">
+            ${icon ? `<img src="${img(icon)}" width="36" height="36" alt="" style="display:block;margin:0 auto 8px;border:0">` : ''}
+            <div style="font:700 14px ${FONT};color:${INK}">${esc(k)}</div>
+            <div style="font:400 14px/1.4 ${FONT};color:${INK};padding-top:4px">${esc(v)}</div></td>`; }).join('')}${row.length < perRow ? `<td colspan="${perRow - row.length}"></td>` : ''}
+        </tr>`).join('')}</table>
       </td></tr>
     </table>
   </td></tr>` : '';
 
   const note = e.detailsNote ? `
-  <tr><td align="center" style="padding:20px 46px 0;font:400 15px/1.6 ${FONT};color:${INK};text-align:center">${esc(e.detailsNote)}</td></tr>` : '';
+  <tr><td align="center" class="px" style="padding:20px 46px 0;font:400 15px/1.6 ${FONT};color:${INK};text-align:center">${esc(e.detailsNote)}</td></tr>` : '';
 
   const cta = e.cta ? `
   <tr><td align="center" style="padding:26px 24px 6px">
-    <a href="${esc(e.cta.url)}" style="display:inline-block;background:${PURPLE};background-image:linear-gradient(90deg,#4B12C2,#6A1BE0);color:#ffffff;text-decoration:none;font:600 18px ${FONT};padding:15px 60px;border-radius:999px">${esc(e.cta.label)} &nbsp;&rarr;</a>
+    <a href="${esc(e.cta.url)}" class="cta" style="display:inline-block;background:${PURPLE};background-image:linear-gradient(90deg,#4B12C2,#6A1BE0);color:#ffffff;text-decoration:none;font:600 18px ${FONT};padding:15px 44px;border-radius:999px">${esc(e.cta.label)} &nbsp;&rarr;</a>
   </td></tr>` : '';
 
-  const sports = SPORTS.map((n) => `
-      <td align="center" valign="top" width="12.5%" style="padding:4px 2px">
-        <img src="${img(`sport-${n.toLowerCase()}.png`)}" width="56" height="56" alt="" style="display:block;margin:0 auto;border:0">
-        <div style="font:500 12px ${FONT};color:${INK};padding-top:6px">${n}</div></td>`).join('');
+  // two rows of 4: one row of 8 is wider than a phone
+  const sport = (n: string) => `
+      <td align="center" valign="top" width="25%" style="padding:6px 2px">
+        <img src="${img(`sport-${n.toLowerCase()}.png`)}" width="52" height="52" alt="" style="display:block;margin:0 auto;border:0">
+        <div style="font:500 12px ${FONT};color:${INK};padding-top:6px">${n}</div></td>`;
+  const sports = [SPORTS.slice(0, 4), SPORTS.slice(4)].map((row) => `<tr>${row.map(sport).join('')}</tr>`).join('');
 
-  const contact = (icon: string, inner: string) => `<td valign="middle" style="padding:0 14px 0 0;white-space:nowrap"><img src="${img(icon)}" width="18" height="18" alt="" style="display:inline-block;vertical-align:middle;border:0">&nbsp;<span style="vertical-align:middle;font:400 13px ${FONT};color:#ffffff">${inner}</span></td>`;
+  // one a line: on one line they are wider than a phone
+  const contact = (icon: string, inner: string) => `<tr><td valign="middle" style="padding:3px 0"><img src="${img(icon)}" width="18" height="18" alt="" style="display:inline-block;vertical-align:middle;border:0">&nbsp;<span style="vertical-align:middle;font:400 13px ${FONT};color:#ffffff">${inner}</span></td></tr>`;
   const contacts = [
     contact('foot-web.png', `<a href="${app}/" style="color:#ffffff;text-decoration:none">${esc(site)}</a>`),
     e.supportEmail ? contact('foot-mail.png', `<a href="mailto:${esc(e.supportEmail)}" style="color:#ffffff;text-decoration:none">${esc(e.supportEmail)}</a>`) : '',
@@ -136,7 +146,20 @@ export function renderEmail(e: EmailInput): string {
   ].join('');
   const help = e.supportEmail ? '' : `<div style="font:400 13px ${FONT};color:#ffffff;padding-top:10px">Need help? Visit our <a href="${app}/help" style="color:${LIGHT};font-weight:700;text-decoration:none">Help Centre</a></div>`;
 
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(e.title)}</title></head>
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="x-apple-disable-message-reformatting"><meta name="format-detection" content="telephone=no,date=no,address=no,email=no,url=no"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><title>${esc(e.title)}</title>
+<style>
+:root{color-scheme:light only;supported-color-schemes:light only}
+body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important;font:inherit!important}
+@media (max-width:600px){
+  .px{padding-left:18px!important;padding-right:18px!important}
+  .h{font-size:26px!important}
+  .shield{width:120px!important}
+  .cta{padding:14px 28px!important;font-size:16px!important}
+  .stack{display:block!important;width:100%!important;box-sizing:border-box}
+  .foot2{border-left:0!important;border-top:1px solid rgba(255,255,255,.2);padding:16px 26px 18px!important}
+}
+</style></head>
 <body style="margin:0;padding:0;background:${BG}">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${BG}"><tr><td align="center" style="padding:20px 10px">
 <table role="presentation" width="660" cellpadding="0" cellspacing="0" style="width:100%;max-width:660px;background:#ffffff;border-radius:24px;overflow:hidden;box-shadow:0 12px 40px -18px rgba(91,20,214,.35)">
@@ -146,16 +169,16 @@ export function renderEmail(e: EmailInput): string {
   </td></tr>
 
   <tr><td align="center" style="padding:0 24px">
-    <img src="${img('icon-shield-lock.png')}" width="158" alt="" style="display:block;margin:0 auto;width:158px;height:auto;border:0">
+    <img src="${img('icon-shield-lock.png')}" width="158" alt="" class="shield" style="display:block;margin:0 auto;width:158px;height:auto;border:0">
   </td></tr>
   <tr><td align="center" style="padding:10px 24px 0">
-    <div style="font:800 34px/1.2 ${FONT};color:${NAVY}">${esc(h1)}</div>
-    ${h2 ? `<div style="font:800 34px/1.2 ${FONT};color:${PURPLE}">${esc(h2)}</div>` : ''}
+    <div class="h" style="font:800 34px/1.2 ${FONT};color:${NAVY}">${esc(h1)}</div>
+    ${h2 ? `<div class="h" style="font:800 34px/1.2 ${FONT};color:${PURPLE}">${esc(h2)}</div>` : ''}
     <div style="font:400 16px ${FONT};color:${MUTED};padding-top:10px">${esc(sub)}</div>
   </td></tr>
 
   <tr><td align="center" style="padding:20px 30px 0;font:400 17px ${FONT};color:${INK}">Hi ${esc(e.name?.trim() ? e.name.trim().split(/\s+/)[0] : 'there')} 👋,</td></tr>
-  <tr><td align="center" style="padding:6px 40px 4px;font:400 16px/1.6 ${FONT};color:${INK};text-align:center">
+  <tr><td align="center" class="px" style="padding:6px 40px 4px;font:400 16px/1.6 ${FONT};color:${INK};text-align:center">
     ${esc(opening).replace(/\n/g, '<br>')}${e.type === 'booking_confirmed' ? ` <b style="color:${PURPLE}">Enjoy your game!</b>` : ''}
     ${e.html ?? ''}
   </td></tr>
@@ -167,7 +190,7 @@ export function renderEmail(e: EmailInput): string {
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${SOFT};border-radius:22px">
       <tr><td align="center" style="padding:18px 12px 8px;font:700 18px ${FONT};color:${NAVY}"><span style="color:#7B3BFF">&mdash;</span>&nbsp; Your Sports, Your Game! &nbsp;<span style="color:#7B3BFF">&mdash;</span></td></tr>
       <tr><td style="padding:6px 6px 18px">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${sports}</tr></table>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${sports}</table>
       </td></tr>
     </table>
   </td></tr>
@@ -175,12 +198,12 @@ export function renderEmail(e: EmailInput): string {
   <tr><td style="height:6px;font-size:0;line-height:0;background:${PURPLE};background-image:linear-gradient(90deg,#4B12C2,#A100FF)">&nbsp;</td></tr>
   <tr><td style="background:${NAVY};background-image:linear-gradient(110deg,${NAVY} 62%,#2A1494 90%,#5B14D6 100%);border-radius:0 0 24px 24px">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-      <td valign="middle" width="34%" style="padding:24px 16px 20px 26px">
-        <a href="${app}/" style="text-decoration:none"><img src="${img('playnx-logo-light.png')}" width="170" alt="PlaynX" style="display:block;width:170px;height:auto;border:0;font:800 24px ${FONT};color:#ffffff"></a>
+      <td valign="middle" width="38%" class="stack" style="padding:24px 16px 20px 26px">
+        <a href="${app}/" style="text-decoration:none"><img src="${img('playnx-logo-light.png')}" width="170" alt="PlaynX" style="display:block;width:100%;max-width:170px;height:auto;border:0;font:800 24px ${FONT};color:#ffffff"></a>
         <div style="font:400 12px/1.5 ${FONT};color:#D6D9EE;padding-top:8px">Book sports venues. Play anytime, anywhere.</div>
       </td>
-      <td valign="middle" style="padding:24px 22px 20px 20px;border-left:1px solid rgba(255,255,255,.2)">
-        <table role="presentation" cellpadding="0" cellspacing="0"><tr>${contacts}</tr></table>
+      <td valign="middle" class="stack foot2" style="padding:24px 22px 20px 20px;border-left:1px solid rgba(255,255,255,.2)">
+        <table role="presentation" cellpadding="0" cellspacing="0">${contacts}</table>
         ${help}
         <div style="font:400 13px ${FONT};padding-top:14px"><a href="${app}/privacy" style="color:#ffffff;text-decoration:none">Privacy Policy</a> <span style="color:#A100FF">&nbsp;•&nbsp;</span> <a href="${app}/terms" style="color:#ffffff;text-decoration:none">Terms of Service</a></div>
       </td>

@@ -1,9 +1,29 @@
 import { useState, type ReactNode } from 'react';
 import { api, apiError } from '../lib/api';
 import { useToast } from '../lib/toast';
+import { inMobileApp } from '../lib/install';
+import { downloadBlob } from '../lib/utils';
 
-/** Opens a private document: fetched with the user's session (never a public URL) and shown in a new tab as a temporary blob. */
+/** the file name the server gave the document, or one made from its type */
+function nameOf(headers: Record<string, unknown>, type: string) {
+  const cd = String(headers['content-disposition'] ?? '');
+  const m = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i.exec(cd);
+  if (m) { try { return decodeURIComponent(m[1] ?? m[2]); } catch { return m[1] ?? m[2]; } }
+  const ext = ({ 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'video/webm': 'webm' } as Record<string, string>)[type.split(';')[0]] ?? 'bin';
+  return `document.${ext}`;
+}
+
+/**
+ * Opens a private document: fetched with the user's session (never a public URL) and shown in a new tab as a temporary blob.
+ * Inside the PlaynX mobile app there are no tabs (an iPhone app ignores them): the file is handed to the app, which opens
+ * the phone's preview / share sheet.
+ */
 export async function openPrivateFile(path: string) {
+  if (inMobileApp()) {
+    const r = await api.get(path, { responseType: 'blob' });
+    const blob = r.data as Blob;
+    return downloadBlob(blob, nameOf(r.headers as Record<string, unknown>, blob.type));
+  }
   const w = window.open('', '_blank'); // open synchronously so pop-up blockers allow it
   try {
     const r = await api.get(path, { responseType: 'blob' });

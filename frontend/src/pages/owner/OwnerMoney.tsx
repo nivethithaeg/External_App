@@ -15,12 +15,15 @@ const istDate = (offset = 0) => new Date(Date.now() + offset * 86400000).toLocal
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const PAY_LABEL: Record<string, string> = { captured: 'Customer paid', created: 'Payment pending', failed: 'Failed', refunded: 'Refunded', partially_refunded: 'Partially refunded' };
 
-/** Opens a print-ready receipt. All values are HTML-escaped. */
+/** Opens a print-ready receipt. All values are HTML-escaped. Inside the PlaynX mobile app (no pop-up windows there) the app prints it or saves it as a PDF. */
 function printReceipt(r: { title: string; rows: [string, string][] }) {
+  const html = `<!doctype html><meta charset="utf-8"><title>${esc(r.title)}</title><style>body{font:14px Arial;max-width:520px;margin:30px auto;color:#111}h1{margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:16px}td{padding:8px 0;border-bottom:1px solid #ddd}td:last-child{text-align:right;font-weight:600}.m{color:#666;font-size:12px}</style>
+    <h1>PlaynX</h1><div class="m">${esc(r.title)}</div><table>${r.rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table><p class="m">Generated ${esc(new Date().toLocaleString('en-IN'))}. This is a computer-generated receipt.</p>`;
+  const rn = (window as unknown as { ReactNativeWebView?: { postMessage(m: string): void } }).ReactNativeWebView;
+  if (rn?.postMessage) return void rn.postMessage(JSON.stringify({ type: 'print', title: r.title, html }));
   const w = window.open('', '_blank', 'width=640,height=800');
   if (!w) return alert('Allow pop-ups to print the receipt.');
-  w.document.write(`<!doctype html><title>${esc(r.title)}</title><style>body{font:14px Arial;max-width:520px;margin:30px auto;color:#111}h1{margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:16px}td{padding:8px 0;border-bottom:1px solid #ddd}td:last-child{text-align:right;font-weight:600}.m{color:#666;font-size:12px}</style>
-    <h1>PlaynX</h1><div class="m">${esc(r.title)}</div><table>${r.rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table><p class="m">Generated ${esc(new Date().toLocaleString('en-IN'))}. This is a computer-generated receipt.</p>`);
+  w.document.write(html);
   w.document.close(); w.focus(); w.print();
 }
 
