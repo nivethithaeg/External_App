@@ -12,7 +12,7 @@ import { jusgoInboundStatus } from '../lib/jusgoBookings.js';
 /*
  * Booking sync for partner apps such as JusGo. A venue owner makes an API key in the owner portal and gives it to the partner,
  * which then reads that owner's venues and bookings every few minutes:
- *   GET /api/playnx/venues     the owner's approved venues and their playing areas ("courts")
+ *   GET /api/playnx/venues     the owner's approved venues and their playing areas ("courts"); without a key, every venue on PlaynX
  *   GET /api/playnx/bookings   bookings, blocks and cancellations, optionally only those changed since a time
  * The key goes in the Authorization header as "Bearer <key>" (the key on its own is accepted too). Only the owner's own data is returned,
  * and no customer contact details.
@@ -103,7 +103,8 @@ export function partnerSyncRoutes(ctx: Ctx) {
   r.use(async (req: any, _res, next) => {
     try {
       const raw = String(req.get('authorization') ?? '').trim().replace(/^Bearer\s+/i, '');
-      // without a key both lists are public: every published venue, and when its slots are taken (no booking references, no customer details)
+      // without a key these lists are public: every venue and playing area on PlaynX (whatever their status), and when the slots of
+      // published venues are taken (no booking references, no customer details)
       if (!raw && req.method === 'GET' && ['/venues', '/playing-areas', '/bookings'].includes(req.path)) { req.syncOwnerId = null; return next(); }
       if (!raw) throw new HttpError(401, 'Send the PlaynX API key in the Authorization header: "Bearer <key>"', 'missing_key');
       const k = (await ctx.db.query('UPDATE owner_sync_keys SET last_used_at=now() WHERE key_hash=$1 RETURNING owner_id', [hashKey(raw)])).rows[0];
@@ -116,26 +117,27 @@ export function partnerSyncRoutes(ctx: Ctx) {
   /** JusGo's catalog shape (Partner API, "Your own ids"): JusGo pairs these ids with its venues and courts. */
   r.get('/venues', async (req: any, res) => {
     const { rows } = await ctx.db.query(
-      `SELECT v.id, v.name, v.address, v.city, v.state, v.pincode, v.timezone, v.lat::float8 AS lat, v.lng::float8 AS lng,
+      `SELECT v.id, v.name, v.status, v.address, v.city, v.state, v.pincode, v.timezone, v.lat::float8 AS lat, v.lng::float8 AS lng,
               COALESCE((SELECT json_agg(json_build_object('id', a.id, 'name', a.name, 'slotMinutes', a.slot_minutes, 'isActive', a.is_active,
                   'sportTypes', (SELECT COALESCE(json_agg(sp.name ORDER BY sp.name), '[]') FROM playing_area_sports s JOIN sports sp ON sp.id=s.sport_id WHERE s.playing_area_id=a.id))
-                  ORDER BY a.name) FROM playing_areas a WHERE a.venue_id=v.id), '[]') AS areas
+                  ORDER BY a.name) FROM playing_areas a WHERE a.venue_id=v.id AND ($1::uuid IS NOT NULL OR a.deletion_status IS DISTINCT FROM 'deleted')), '[]') AS areas
          FROM venues v
-        WHERE CASE WHEN $1::uuid IS NULL THEN v.status = 'approved'                          -- no key: every published venue
+        WHERE CASE WHEN $1::uuid IS NULL THEN true                                            -- no key: every venue, with its status
                    ELSE v.owner_id = $1::uuid AND v.status IN ('ready','approved') END        -- a key: that owner's approved venues
         ORDER BY v.name`, [req.syncOwnerId]);
     res.json({ venues: rows.map((v: any) => ({
-      id: v.id, name: v.name, city: v.city, postalCode: v.pincode, state: v.state, address: v.address, latitude: v.lat, longitude: v.lng, timezone: v.timezone,
+      id: v.id, name: v.name, status: v.status, city: v.city, postalCode: v.pincode, state: v.state, address: v.address, latitude: v.lat, longitude: v.lng, timezone: v.timezone,
       playingAreas: v.areas, courts: v.areas, // "courts" kept for anyone already reading it
     })) });
   });
 
-  /** JusGo's optional "Playing areas path": the same playing areas as in /venues, one list. */
+  /** JusGo's optional "Playing areas path": the same playing areas as in /venues, one list (without a key: every playing area that is not deleted). */
   r.get('/playing-areas', async (req: any, res) => {
     const { rows } = await ctx.db.query(
-      `SELECT a.id, a.venue_id AS "venueId", a.name, (SELECT COALESCE(json_agg(sp.name ORDER BY sp.name), '[]') FROM playing_area_sports s JOIN sports sp ON sp.id=s.sport_id WHERE s.playing_area_id=a.id) AS "sportTypes"
+      `SELECT a.id, a.venue_id AS "venueId", v.status AS "venueStatus", a.name, (SELECT COALESCE(json_agg(sp.name ORDER BY sp.name), '[]') FROM playing_area_sports s JOIN sports sp ON sp.id=s.sport_id WHERE s.playing_area_id=a.id) AS "sportTypes"
          FROM playing_areas a JOIN venues v ON v.id=a.venue_id
-        WHERE a.deletion_status IS NULL AND CASE WHEN $1::uuid IS NULL THEN v.status = 'approved' ELSE v.owner_id = $1::uuid AND v.status IN ('ready','approved') END
+        WHERE CASE WHEN $1::uuid IS NULL THEN a.deletion_status IS DISTINCT FROM 'deleted'
+                   ELSE a.deletion_status IS NULL AND v.owner_id = $1::uuid AND v.status IN ('ready','approved') END
         ORDER BY v.name, a.name`, [req.syncOwnerId]);
     res.json({ playingAreas: rows });
   });

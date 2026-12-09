@@ -72,12 +72,15 @@ describe('JusGo booking feed and venues (Partner API "Booking feed" and "Your ow
     expect(later[later.length - 1].updatedAt > since).toBe(true);
   });
 
-  it('without a key: every published venue and its bookings, but no customer details; a wrong key is refused', async () => {
+  it('without a key: every venue (with its status) and playing area, bookings of published venues without customer details; a wrong key is refused', async () => {
     const { f } = await ownerWithKey();
     await walkIn(env, f.owner.auth).send({ areaId: f.area.id, sportId: f.football.id, startsAt: ist(dayAhead(2), '10:00'), durationMinutes: 60, customerName: 'Ravi Kumar', customerPhone: '9876543210' }).expect(201);
     const draft = (await request(env.app).post('/api/owner/venues').set(f.owner.auth).send({ name: 'Hidden Draft Arena', address: '1 Lake Road, Erode', city: 'Erode', pincode: '638001', lat: 11.34, lng: 77.71 }).expect(201)).body.venue;
     const v = (await request(env.app).get('/api/playnx/venues').expect(200)).body.venues;
-    expect(v.some((x: any) => x.id === f.venue.id)).toBe(true); expect(v.some((x: any) => x.id === draft.id)).toBe(false);
+    expect(v.find((x: any) => x.id === f.venue.id)).toMatchObject({ status: 'approved', playingAreas: [expect.objectContaining({ id: f.area.id })] });
+    expect(v.find((x: any) => x.id === draft.id)).toMatchObject({ status: 'draft' }); // not published yet, still listed
+    const areas = (await request(env.app).get('/api/playnx/playing-areas').expect(200)).body.playingAreas;
+    expect(areas.find((x: any) => x.id === f.area.id)).toMatchObject({ venueId: f.venue.id, venueStatus: 'approved' });
     const list = (await feed().expect(200)).body.bookings;
     expect(list.some((x: any) => x.venueId === f.venue.id)).toBe(true);
     expect(JSON.stringify(list)).not.toMatch(/Ravi|9876543210|customerName/);
