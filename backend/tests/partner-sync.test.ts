@@ -87,6 +87,16 @@ describe('JusGo booking feed and venues (Partner API "Booking feed" and "Your ow
     await feed({ Authorization: 'Bearer pnx_wrong' }).expect(401);
   });
 
+  it('with a key, every venue and playing area is listed too, each saying whether it is the key owner\'s', async () => {
+    const a = await ownerWithKey(); const b = await ownerWithKey();
+    const v = (await request(env.app).get('/api/playnx/venues').set(a.as).expect(200)).body.venues;
+    expect(v.find((x: any) => x.id === a.f.venue.id)).toMatchObject({ yours: true, status: 'approved' });
+    expect(v.find((x: any) => x.id === b.f.venue.id)).toMatchObject({ yours: false, playingAreas: [expect.objectContaining({ id: b.f.area.id })] });
+    const areas = (await request(env.app).get('/api/playnx/playing-areas').set(a.as).expect(200)).body.playingAreas;
+    expect(areas.find((x: any) => x.id === b.f.area.id)).toMatchObject({ venueId: b.f.venue.id, yours: false });
+    expect((await request(env.app).get('/api/playnx/venues').expect(200)).body.venues[0]).not.toHaveProperty('yours'); // without a key there is no "yours"
+  });
+
   it('with a key, only that owner\'s bookings; a new key stops the old one', async () => {
     const a = await ownerWithKey(); const b = await ownerWithKey();
     await walkIn(env, b.f.owner.auth).send({ areaId: b.f.area.id, sportId: b.f.football.id, startsAt: ist(dayAhead(6), '10:00'), durationMinutes: 60, customerName: 'Other', customerPhone: '9876500000' }).expect(201);
