@@ -12,7 +12,7 @@ describe('PlaynX email design', () => {
     // the pictures load from the website, so nothing is attached (mail apps would list attached pictures under the email)
     expect(html).not.toContain('cid:');
     const pics = [...html.matchAll(/(?:src|background)="https:\/\/playnx\.test\/email\/([a-z-]+\.(?:png|jpg))"/g)].map((m) => m[1]);
-    expect([...new Set(pics)].sort()).toEqual(['detail-calendar.png', 'detail-clock.png', 'detail-pin.png', 'detail-ticket.png', 'foot-web.png', 'icon-shield-lock.png', 'playnx-hero.jpg', 'playnx-logo-light.png',
+    expect([...new Set(pics)].sort()).toEqual(['detail-calendar.png', 'detail-clock.png', 'detail-pin.png', 'detail-ticket.png', 'foot-web.png', 'icon-shield-lock-clear.png', 'playnx-hero-clear.png', 'playnx-logo-light.png',
       'sport-badminton.png', 'sport-basketball.png', 'sport-cricket.png', 'sport-football.png', 'sport-hockey.png', 'sport-swimming.png', 'sport-tennis.png', 'sport-volleyball.png']);
     for (const p of pics) expect(fs.existsSync(path.resolve(__dirname, '../../frontend/public/email', p)), p).toBe(true); // served by the website
     expect(html).toContain('https://playnx.test/settings'); // players manage their email settings here
