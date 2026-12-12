@@ -153,10 +153,21 @@ export function LandingPage() {
       </section>
 
       {/* ------------------------------------------------ intro video */}
-      <section aria-label="PlaynX intro video" className="mx-auto max-w-5xl">
-        <div className="overflow-hidden rounded-3xl border border-[#7200FF]/15 bg-black shadow-2xl shadow-[#7200FF]/20">
-          <video className="block aspect-video w-full" src="/media/playnx-intro.mp4" poster="/media/playnx-intro.jpg" autoPlay muted loop playsInline controls preload="metadata" />
+      <section aria-labelledby="video-h" className="mx-auto max-w-5xl">
+        <div className="mx-auto mb-8 max-w-2xl text-center">
+          <Eyebrow>See PlaynX in action</Eyebrow>
+          <h2 id="video-h" className="font-display text-3xl font-extrabold tracking-tight sm:text-5xl">From the app <Grad>to the turf</Grad></h2>
+          <p className="mt-4 text-lg text-muted">Floodlit pitches, open slots and a game waiting for you. Pick a venue, book in a minute, pay securely and just show up and play.</p>
         </div>
+        <div className="brand-panel p-2 sm:p-3">
+          <div className="overflow-hidden rounded-[1.5rem] bg-black">
+            <video className="block aspect-video w-full" src="/media/playnx-intro.mp4" poster="/media/playnx-intro.jpg" autoPlay muted loop playsInline controls preload="metadata" aria-label="PlaynX intro video" />
+          </div>
+        </div>
+        <ul className="mt-6 flex flex-wrap justify-center gap-3 text-sm font-semibold">
+          {['Live slot availability', 'Confirmed as soon as you pay', 'Secure payments via Razorpay'].map((t) => (
+            <li key={t} className="inline-flex items-center gap-2 rounded-full border border-[#7200FF]/20 bg-white/80 px-4 py-1.5 text-[#101B5C] shadow-sm dark:bg-white/10 dark:text-white"><span className="h-2 w-2 rounded-full bg-[#FF8C00]" aria-hidden="true" />{t}</li>))}
+        </ul>
       </section>
 
       {/* ------------------------------------------------ switch sides */}
