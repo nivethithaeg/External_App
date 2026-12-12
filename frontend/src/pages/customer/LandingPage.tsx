@@ -152,6 +152,13 @@ export function LandingPage() {
 
       </section>
 
+      {/* ------------------------------------------------ intro video */}
+      <section aria-label="PlaynX intro video" className="mx-auto max-w-5xl">
+        <div className="overflow-hidden rounded-3xl border border-[#7200FF]/15 bg-black shadow-2xl shadow-[#7200FF]/20">
+          <video className="block aspect-video w-full" src="/media/playnx-intro.mp4" poster="/media/playnx-intro.jpg" autoPlay muted loop playsInline controls preload="metadata" />
+        </div>
+      </section>
+
       {/* ------------------------------------------------ switch sides */}
       <section id="sides" aria-labelledby="sides-h" className="scroll-mt-32 lg:scroll-mt-24">
         <div className="flex flex-wrap items-end justify-between gap-6">
