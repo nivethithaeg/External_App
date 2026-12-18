@@ -183,7 +183,8 @@ export function ownerRoutes(ctx: Ctx) {
         `SELECT a.*, (SELECT COALESCE(json_agg(s.sport_id ORDER BY (SELECT sort_order FROM sports WHERE id=s.sport_id), s.sport_id), '[]') FROM playing_area_sports s WHERE s.playing_area_id=a.id) AS sport_ids,
            (SELECT COALESCE(json_agg(json_build_object('id', p.id, 'sportId', p.sport_id, 'dayType', p.day_type, 'dayOfWeek', p.day_of_week, 'startTime', to_char(p.start_time,'HH24:MI'), 'endTime', to_char(p.end_time,'HH24:MI'), 'pricePerHour', p.price_per_hour) ORDER BY p.start_time), '[]') FROM pricing_rules p WHERE p.area_id=a.id) AS pricing,
            (SELECT COALESCE(json_agg(json_build_object('dayOfWeek', d.day_of_week, 'openTime', to_char(d.open_time,'HH24:MI'), 'closeTime', to_char(d.close_time,'HH24:MI'), 'isClosed', d.is_closed) ORDER BY d.day_of_week), '[]') FROM playing_area_hours d WHERE d.playing_area_id=a.id) AS availability,
-           (SELECT COALESCE(json_agg(json_build_object('date', e.exception_date::text, 'closed', e.closed, 'openTime', to_char(e.open_time,'HH24:MI'), 'closeTime', to_char(e.close_time,'HH24:MI'), 'reason', e.reason) ORDER BY e.exception_date), '[]') FROM playing_area_hour_exceptions e WHERE e.playing_area_id=a.id AND e.exception_date >= current_date) AS hour_exceptions
+           (SELECT COALESCE(json_agg(json_build_object('date', e.exception_date::text, 'closed', e.closed, 'openTime', to_char(e.open_time,'HH24:MI'), 'closeTime', to_char(e.close_time,'HH24:MI'), 'reason', e.reason) ORDER BY e.exception_date), '[]') FROM playing_area_hour_exceptions e WHERE e.playing_area_id=a.id AND e.exception_date >= current_date) AS hour_exceptions,
+           (SELECT COALESCE(json_agg(c.id ORDER BY c.name), '[]') FROM playing_areas c WHERE c.parent_area_id=a.id) AS part_ids
          FROM playing_areas a WHERE a.venue_id=$1 ORDER BY a.name`, [v.id]),
       ctx.db.query(`SELECT id, doc_type, ${maskUrl} AS url, status, note, created_at FROM venue_documents WHERE venue_id=$1 ORDER BY created_at DESC`, [v.id]),
     ]);
@@ -576,12 +577,27 @@ export function ownerRoutes(ctx: Ctx) {
     const ins = await q.query(`INSERT INTO playing_area_sports (playing_area_id, sport_id) SELECT $1, s.id FROM sports s WHERE s.id = ANY($2)`, [areaId, sportIds]);
     if (ins.rowCount !== new Set(sportIds).size) throw badRequest('One or more sports do not exist', 'bad_sport');
   }
+  /** The parts chosen for a new big area: areas of this venue that are not deleted, not in another big area and not big areas themselves. */
+  async function checkParts(q: any, venueId: string, partIds: string[], lock = false) {
+    const rows = (await q.query(
+      `SELECT a.id, a.name, a.venue_id, a.parent_area_id, a.deletion_status, EXISTS (SELECT 1 FROM playing_areas c WHERE c.parent_area_id=a.id) AS is_big
+         FROM playing_areas a WHERE a.id = ANY($1::uuid[])${lock ? ' FOR UPDATE' : ''}`, [partIds])).rows;
+    if (rows.length !== partIds.length || rows.some((r: any) => r.venue_id !== venueId || r.deletion_status)) throw badRequest('Choose parts from the playing areas of this venue.', 'bad_parts');
+    const taken = rows.find((r: any) => r.parent_area_id);
+    if (taken) throw conflict(`"${taken.name}" is already part of another big area. A playing area can be part of only one.`, 'part_taken');
+    const big = rows.find((r: any) => r.is_big);
+    if (big) throw conflict(`"${big.name}" is a big area made of other areas, so it cannot be a part.`, 'part_is_big');
+  }
   /** A new playing area with its live photo (a form: `data` is the area as JSON, then `proof` and `file`): both are saved or neither, so no area reaches the admin without one. */
   r.post('/venues/:id/areas', upload.single('file'), async (req, res) => {
     const v = await ownVenue(parse(z.uuid(), req.params.id), uid(req));
     unlocked(v);
     if (!isLiveVenue(v)) throw conflict('PlaynX must approve this venue before you can add playing areas', 'venue_not_approved');
-    const b = parse(areaSchema.extend({ defaultPrice: z.number().gt(0, 'Enter a default price above ₹0').max(100000).optional() }), areaJson(req));
+    const b = parse(areaSchema.extend({ defaultPrice: z.number().gt(0, 'Enter a default price above ₹0').max(100000).optional(),
+      // a big area made of smaller ones on the same ground (Big Turf = Turf 1 + Turf 2): chosen only when it is added
+      partIds: z.array(z.uuid()).max(10).optional().refine((x) => !x || x.length === 0 || new Set(x).size >= 2, 'A big area needs 2 or more different parts') }), areaJson(req));
+    const partIds = b.partIds ?? [];
+    if (partIds.length) await checkParts(ctx.db, v.id, partIds);
     if (!req.file && ctx.cfg.REQUIRE_NEW_AREA_PHOTO === 'true') throw badRequest('Take a live photo of the playing area at the turf. It is required: it records where the photo was taken.', 'area_photo_required');
     const f = req.file ? checkedFile(req.file, ['image/jpeg', 'image/png', 'image/webp']) : null;
     const geo = f ? readProof(v, uid(req), f.buffer, req.body.proof) : null;
@@ -595,6 +611,15 @@ export function ownerRoutes(ctx: Ctx) {
         [v.id, b.name, b.surface ?? null, b.capacity ?? null, b.slotMinutes, b.minDurationMinutes, b.maxDurationMinutes, b.isActive, b.environment ?? null, b.roofType ?? null, b.advanceBookingDays ?? null, b.instantBooking ?? true, b.turfShape ?? null, uid(req)])).rows[0];
       await assertVenueSports(q, v.id, b.sportIds);
       await saveSports(q, a.id, b.sportIds);
+      if (partIds.length) {
+        await checkParts(q, v.id, partIds, true);
+        await q.query('UPDATE playing_areas SET parent_area_id=$1 WHERE id = ANY($2::uuid[])', [a.id, partIds]);
+        // a part that is closed now keeps the big area closed until it opens again
+        if ((await q.query('SELECT 1 FROM playing_areas WHERE id = ANY($1::uuid[]) AND NOT is_active', [partIds])).rows[0] && a.is_active) {
+          Object.assign(a, (await q.query('UPDATE playing_areas SET is_active=false, closed_by_part=true WHERE id=$1 RETURNING *', [a.id])).rows[0]);
+        }
+        a.part_ids = partIds;
+      }
       // the default price: every slot without its own price costs this (slot-wise prices set later take priority)
       if (b.defaultPrice) await q.query(`INSERT INTO pricing_rules (area_id, sport_id, day_type, day_of_week, start_time, end_time, price_per_hour) VALUES ($1,NULL,'all',NULL,'00:00','24:00',$2)`, [a.id, b.defaultPrice]);
       if (photoUrl && geo) await q.query(`INSERT INTO venue_images (venue_id, url, kind, is_cover, sort_order, is_pending, area_id, geo_lat, geo_lng, geo_distance_m, geo_address) VALUES ($1,$2,'image',false,$3,false,$4,$5,$6,$7,$8)`, [v.id, photoUrl, count, a.id, geo.lat, geo.lng, geo.distanceM, geo.address]);
@@ -617,6 +642,10 @@ export function ownerRoutes(ctx: Ctx) {
     unlocked({ status: a.venue_status });
     const b = parse(areaSchema.partial().extend({ bookings: z.enum(['cancel', 'keep']).optional() }), req.body);
     let cancelledBookings = 0;
+    if (b.isActive === true && !a.is_active) { // a big area cannot open while one of its parts is closed
+      const shut = (await ctx.db.query('SELECT name FROM playing_areas WHERE parent_area_id=$1 AND NOT is_active ORDER BY name LIMIT 1', [a.id])).rows[0];
+      if (shut) throw conflict(`"${shut.name}" is closed, and it is part of this area. Open "${shut.name}" first: this area then opens with it.`, 'part_closed');
+    }
     if (b.isActive === false && a.is_active) {
       const upcoming = (await ctx.db.query(`SELECT id FROM bookings WHERE area_id=$1 AND status='confirmed' AND upper(during) > now()`, [a.id])).rows;
       if (upcoming.length && !b.bookings) throw conflict('This playing area has upcoming bookings. Choose to cancel them or leave them booked.', 'has_upcoming_bookings');
@@ -625,7 +654,7 @@ export function ownerRoutes(ctx: Ctx) {
     const out = await ctx.db.tx(async (q) => {
       const u = (await q.query(
         `UPDATE playing_areas SET name=COALESCE($2,name), surface=COALESCE($3,surface), capacity=COALESCE($4,capacity), slot_minutes=COALESCE($5,slot_minutes),
-           min_duration_minutes=COALESCE($6,min_duration_minutes), max_duration_minutes=COALESCE($7,max_duration_minutes), is_active=COALESCE($8,is_active),
+           min_duration_minutes=COALESCE($6,min_duration_minutes), max_duration_minutes=COALESCE($7,max_duration_minutes), is_active=COALESCE($8,is_active), closed_by_part=CASE WHEN $8 IS NOT NULL THEN false ELSE closed_by_part END,
            environment=COALESCE($9,environment), roof_type=COALESCE($10,roof_type), advance_booking_days=COALESCE($11,advance_booking_days), instant_booking=COALESCE($12,instant_booking), turf_shape=COALESCE($13,turf_shape), approval_status=CASE WHEN approval_status='rejected' THEN 'pending' ELSE approval_status END, approval_note=CASE WHEN approval_status='rejected' THEN NULL ELSE approval_note END WHERE id=$1 RETURNING *`,
         [a.id, b.name ?? null, b.surface ?? null, b.capacity ?? null, b.slotMinutes ?? null, b.minDurationMinutes ?? null, b.maxDurationMinutes ?? null, b.isActive ?? null, b.environment ?? null, b.roofType ?? null, b.advanceBookingDays ?? null, b.instantBooking ?? null, b.turfShape ?? null])).rows[0];
       if (b.sportIds) { await assertVenueSports(q, a.venue_id, b.sportIds); await saveSports(q, a.id, b.sportIds); }
@@ -636,7 +665,7 @@ export function ownerRoutes(ctx: Ctx) {
   /** "What would a booking cost?" using the saved pricing, before or after the venue is live. */
   r.post('/areas/:id/price-check', async (req, res) => {
     const a = await ownArea(parse(z.uuid(), req.params.id), uid(req));
-    const b = parse(z.object({ sportId: z.number().int().positive(), startsAt: z.iso.datetime({ offset: true }), durationMinutes: z.number().int().min(30).max(720) }), req.body);
+    const b = parse(z.object({ sportId: z.number().int().positive(), startsAt: z.iso.datetime({ offset: true }), durationMinutes: z.number().int().min(30).max(1440) }), req.body);
     const ac = await loadAreaContext(ctx.db, a.id, b.sportId, true);
     const qt = await quote(ctx.db, ac, b.sportId, b.startsAt, b.durationMinutes);
     const discount = ac.venue.discount_percent ? Math.round(qt.price * ac.venue.discount_percent) / 100 : 0;
@@ -674,11 +703,12 @@ export function ownerRoutes(ctx: Ctx) {
   }).refine((x) => x.endTime > x.startTime, { message: 'endTime must be after startTime' })
     .refine((x) => x.dayOfWeek === null || x.dayType === 'all', { message: 'A rule for one day of the week cannot also be weekday or weekend', path: ['dayType'] });
   const dayEnd = z.union([time, z.literal('24:00')]);
+  // a closing time before the opening time is on the next day: open 6 PM, close 2 AM (a game can run past midnight). The same time is no hours at all.
   const dayRule = z.object({ dayOfWeek: z.number().int().min(0).max(6), openTime: time, closeTime: dayEnd, isClosed: z.boolean().default(false) })
-    .refine((x) => x.closeTime > x.openTime, { message: 'closeTime must be after openTime' });
+    .refine((x) => x.isClosed || x.closeTime !== x.openTime, { message: 'Opening and closing time cannot be the same', path: ['closeTime'] });
   /** Date-wise hours: on these dates the hours below are used instead of the day-wise ones (a holiday, an event, a shorter day). */
   const dateHours = z.object({ date: z.iso.date(), closed: z.boolean().default(true), openTime: time.optional(), closeTime: dayEnd.optional(), reason: z.string().trim().max(100).optional() })
-    .refine((x) => x.closed || (!!x.openTime && !!x.closeTime && x.closeTime > x.openTime), { message: 'Set the opening and closing time (closing after opening)', path: ['closeTime'] });
+    .refine((x) => x.closed || (!!x.openTime && !!x.closeTime && x.closeTime !== x.openTime), { message: 'Set the opening and closing time (a closing time before opening is the next day)', path: ['closeTime'] });
   type PriceRuleIn = z.infer<typeof priceRule>;
   const replacePricing = async (q: any, req: any, areaId: string, rules: PriceRuleIn[]) => {
     const before = (await q.query(`SELECT sport_id AS "sportId", day_type AS "dayType", day_of_week AS "dayOfWeek", to_char(start_time,'HH24:MI') AS "startTime", to_char(end_time,'HH24:MI') AS "endTime", price_per_hour AS "pricePerHour" FROM pricing_rules WHERE area_id=$1 ORDER BY start_time`, [areaId])).rows;
@@ -938,7 +968,7 @@ export function ownerRoutes(ctx: Ctx) {
       customerName: z.string().trim().min(2).max(100).optional(), customerPhone: z.string().regex(INDIAN_MOBILE, INDIAN_MOBILE_MESSAGE).optional(), customerCity: cityField.optional(), note: z.string().trim().max(200).optional(),
       opponent1Name: z.string().trim().min(2).max(100).optional(), opponent1Phone: z.string().regex(INDIAN_MOBILE, INDIAN_MOBILE_MESSAGE).optional(), opponent1City: cityField.optional(),
       opponentName: z.string().trim().min(2).max(100).optional(), opponentPhone: z.string().regex(INDIAN_MOBILE, INDIAN_MOBILE_MESSAGE).optional(), opponentCity: cityField.optional(),
-      startsAt: z.iso.datetime({ offset: true }).optional(), durationMinutes: z.number().int().min(30).max(720).optional(), price: z.number().min(0).max(1000000).optional(),
+      startsAt: z.iso.datetime({ offset: true }).optional(), durationMinutes: z.number().int().min(30).max(1440).optional(), price: z.number().min(0).max(1000000).optional(),
       payment: z.object({ status: z.enum(['paid', 'partial', 'unpaid']), amountPaid: z.number().min(0).max(1000000).optional(), mode: z.enum(['online', 'offline']).optional() }).optional(),
       refund: z.object({ amount: z.number().min(0).max(1000000), mode: z.enum(['online', 'offline']).optional() }).optional(),
     }), req.body);
@@ -985,7 +1015,7 @@ export function ownerRoutes(ctx: Ctx) {
       }
       if (!set.length) return { id } as { id: string; venueId?: string; areaId?: string };
       try { await q.query(`UPDATE bookings SET ${set.join(', ')} WHERE id=$1`, vals); }
-      catch (e: any) { if (e?.code === '23P01') throw conflict('That slot is already booked or blocked', 'slot_unavailable'); throw e; }
+      catch (e: any) { if (e?.code === '23P01') throw conflict(/^Booked on /.test(e.message) ? `That slot is not free: ${e.message}` : 'That slot is already booked or blocked', 'slot_unavailable'); throw e; }
       await audit(q, req, 'booking.edited', 'booking', id, { fields: set.map((x) => x.split('=')[0]) });
       return { id, venueId: cur.venue_id as string, areaId: cur.area_id as string };
     });

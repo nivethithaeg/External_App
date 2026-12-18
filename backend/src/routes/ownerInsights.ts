@@ -12,6 +12,8 @@ import { normalizePhone, INDIAN_MOBILE, INDIAN_MOBILE_MESSAGE } from '../lib/pho
 
 const LIVE = `('confirmed','completed')`;
 const ACTIVE = `('pending','confirmed','completed','blocked')`;
+/** a day's closing time as an interval after its midnight: a closing time at or before opening is on the next day (open until 2 AM) */
+const CLOSE_IV = `((ar.close_time - time '00:00') + CASE WHEN ar.close_time <= ar.open_time THEN interval '1 day' ELSE interval '0' END)`;
 const iso = z.iso.datetime({ offset: true });
 
 export function ownerInsightRoutes(ctx: Ctx) {
@@ -56,7 +58,7 @@ export function ownerInsightRoutes(ctx: Ctx) {
       q(`SELECT count(*)::int AS n FROM bookings b JOIN venues v ON v.id=b.venue_id WHERE v.owner_id=$1 AND b.status='pending' AND b.expires_at > now()`),
       q(`WITH a AS (
            SELECT pa.id, pa.slot_minutes,
-             ((${nowLocal})::date + ar.open_time) AT TIME ZONE v.timezone AS o_start, ((${nowLocal})::date + ar.close_time) AT TIME ZONE v.timezone AS o_end
+             ((${nowLocal})::date + ar.open_time) AT TIME ZONE v.timezone AS o_start, ((${nowLocal})::date + ${CLOSE_IV}) AT TIME ZONE v.timezone AS o_end
            FROM playing_areas pa JOIN venues v ON v.id=pa.venue_id AND v.status='approved' AND v.owner_id=$1
            JOIN playing_area_hours ar ON ar.playing_area_id=pa.id AND ar.day_of_week = extract(dow FROM ${nowLocal})::int AND NOT ar.is_closed WHERE pa.is_active)
          SELECT COALESCE(sum(extract(epoch FROM (o_end - o_start)) / 60 / slot_minutes),0)::float8 AS total,
@@ -312,9 +314,9 @@ export function ownerInsightRoutes(ctx: Ctx) {
          FROM venues v LEFT JOIN bookings b ON b.venue_id=v.id AND b.status <> 'blocked' AND (lower(b.during) AT TIME ZONE v.timezone)::date BETWEEN $2::date AND $3::date
         WHERE v.owner_id=$1 AND v.status IN ('approved','suspended') GROUP BY v.id, v.name, v.city`, p),
       ctx.db.query(`WITH days AS (SELECT d::date AS d FROM generate_series($2::date, $3::date, interval '1 day') d),
-          s AS (SELECT v.id AS venue_id, pa.id AS area_id, days.d, ar.open_time, ar.close_time, v.timezone FROM playing_areas pa JOIN venues v ON v.id=pa.venue_id JOIN days ON true
+          s AS (SELECT v.id AS venue_id, pa.id AS area_id, days.d, ar.open_time, ${CLOSE_IV} AS close_time, v.timezone FROM playing_areas pa JOIN venues v ON v.id=pa.venue_id JOIN days ON true
                 JOIN playing_area_hours ar ON ar.playing_area_id=pa.id AND ar.day_of_week = extract(dow FROM days.d)::int AND NOT ar.is_closed WHERE v.owner_id=$1 AND pa.is_active)
-        SELECT venue_id, COALESCE(sum(extract(epoch FROM (close_time - open_time)) / 60),0)::float8 AS open_min,
+        SELECT venue_id, COALESCE(sum(extract(epoch FROM (close_time - (open_time - time '00:00'))) / 60),0)::float8 AS open_min,
           COALESCE(sum((SELECT COALESCE(sum(extract(epoch FROM (upper(x.r) - lower(x.r))) / 60),0) FROM (
             SELECT b.during * tstzrange((s.d + s.open_time) AT TIME ZONE s.timezone, (s.d + s.close_time) AT TIME ZONE s.timezone) AS r FROM bookings b
              WHERE b.area_id = s.area_id AND b.status IN ${LIVE} AND b.during && tstzrange((s.d + s.open_time) AT TIME ZONE s.timezone, (s.d + s.close_time) AT TIME ZONE s.timezone)) x)),0)::float8 AS booked_min
@@ -352,10 +354,10 @@ export function ownerInsightRoutes(ctx: Ctx) {
       ctx.db.query(`SELECT COALESCE(sp.name,'Unknown') AS name, count(*)::int AS bookings, COALESCE(sum(b.owner_amount),0)::float8 AS revenue ${base} AND b.status IN ${LIVE} GROUP BY sp.name ORDER BY bookings DESC`, p),
       ctx.db.query(`SELECT extract(hour FROM lower(b.during) AT TIME ZONE v.timezone)::int AS hour, count(*)::int AS bookings ${base} AND b.status IN ${LIVE} GROUP BY 1 ORDER BY 1`, p),
       ctx.db.query(`WITH days AS (SELECT d::date AS d FROM generate_series($2::date, $3::date, interval '1 day') d),
-          s AS (SELECT pa.id AS area_id, days.d, ar.open_time, ar.close_time, v.timezone FROM playing_areas pa JOIN venues v ON v.id=pa.venue_id JOIN days ON true
+          s AS (SELECT pa.id AS area_id, days.d, ar.open_time, ${CLOSE_IV} AS close_time, v.timezone FROM playing_areas pa JOIN venues v ON v.id=pa.venue_id JOIN days ON true
                 JOIN playing_area_hours ar ON ar.playing_area_id=pa.id AND ar.day_of_week = extract(dow FROM days.d)::int AND NOT ar.is_closed
                 WHERE v.owner_id=$1 AND pa.is_active AND ($4::uuid IS NULL OR v.id=$4))
-        SELECT COALESCE(sum(extract(epoch FROM (close_time - open_time)) / 60),0)::float8 AS open_min,
+        SELECT COALESCE(sum(extract(epoch FROM (close_time - (open_time - time '00:00'))) / 60),0)::float8 AS open_min,
           COALESCE(sum((SELECT COALESCE(sum(extract(epoch FROM (upper(x.r) - lower(x.r))) / 60),0) FROM (
             SELECT b.during * tstzrange((s.d + s.open_time) AT TIME ZONE s.timezone, (s.d + s.close_time) AT TIME ZONE s.timezone) AS r FROM bookings b
              WHERE b.area_id = s.area_id AND b.status IN ${LIVE} AND ($5::int IS NULL OR b.sport_id=$5) AND b.during && tstzrange((s.d + s.open_time) AT TIME ZONE s.timezone, (s.d + s.close_time) AT TIME ZONE s.timezone)) x)),0)::float8 AS booked_min FROM s`, p.slice(0, 5)),

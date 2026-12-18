@@ -8,11 +8,10 @@ export const todayISO = (offsetDays = 0) => { const d = new Date(Date.now() + of
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 /** The lengths of time a slot or booking can be: 30 minutes, then 1 to 5 hours. */
 export const DURATIONS = [30, 60, 120, 180, 240, 300] as const;
-/** What a customer can pick for a playing area: those lengths that fit the area's shortest and longest booking and its slot size. */
-export function bookableDurations(a: { min_duration_minutes: number; max_duration_minutes: number; slot_minutes: number }): number[] {
-  const out = DURATIONS.filter((d) => d >= a.min_duration_minutes && d <= a.max_duration_minutes && d % a.slot_minutes === 0);
-  if (out.length) return out;
-  const legacy: number[] = []; for (let m = a.min_duration_minutes; m <= a.max_duration_minutes; m += a.slot_minutes) legacy.push(m); return legacy; // an area set up with an unusual length keeps working
+/** What a customer can pick for a playing area: those lengths from the area's shortest booking that fit its slot size. There is no longest booking. */
+export function bookableDurations(a: { min_duration_minutes: number; slot_minutes: number }): number[] {
+  const out: number[] = DURATIONS.filter((d) => d >= a.min_duration_minutes && d % a.slot_minutes === 0);
+  return out.includes(a.min_duration_minutes) ? out : [a.min_duration_minutes, ...out]; // an area set up with an unusual length keeps working
 }
 export const durationLabel = (m: number) => (m % 60 === 0 ? `${m / 60} hr` : `${Math.floor(m / 60) ? Math.floor(m / 60) + ' hr ' : ''}${m % 60} min`);
 export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];

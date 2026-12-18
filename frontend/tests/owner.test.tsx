@@ -664,11 +664,14 @@ describe('owner pages show real data and handle states', () => {
   it('slot management validates the time range before calling the API', async () => {
     renderAt('/owner/slots?area=a1&date=2031-01-01&hour=10');
     await screen.findByRole('heading', { level: 1, name: 'Slot management' });
-    await userEvent.selectOptions(screen.getByLabelText('To hour'), '9');
+    await userEvent.selectOptions(screen.getByLabelText('To hour'), '10');
     await userEvent.selectOptions(screen.getByLabelText('To AM or PM'), 'AM');
     await userEvent.click(screen.getByRole('button', { name: /Apply to/ }));
     expect(api.post).not.toHaveBeenCalled();
-    expect(await screen.findByText('End time must be after start time')).toBeInTheDocument();
+    expect(await screen.findByText('The start and end time cannot be the same')).toBeInTheDocument();
+    // a "To" time before the "From" time ends the next day (11 PM to 12:30 AM blocks past midnight)
+    await userEvent.selectOptions(screen.getByLabelText('To hour'), '9');
+    expect(screen.getByText(/Ends the next day \(2 Jan\), past midnight/)).toBeInTheDocument();
   });
 
   it('analytics refuses an inverted date range instead of calling the API', async () => {

@@ -40,7 +40,7 @@ export function AreaDetailsPage() {
               <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Tile label="Sports" value={(a.sport_ids ?? []).map((sid: number) => sports.data?.sports.find((s) => s.id === sid)?.name ?? sid).join(', ')} />
                 <Tile label="Slot length" value={`${a.slot_minutes} min`} />
-                <Tile label="Booking length" value={`${durationLabel(a.min_duration_minutes)} to ${durationLabel(a.max_duration_minutes)}`} />
+                <Tile label="Shortest booking" value={durationLabel(a.min_duration_minutes)} />
                 <Tile label="Capacity" value={a.capacity ? `${a.capacity} players` : ''} />
                 <Tile label="Environment" value={a.environment ? titleCase(a.environment) : ''} />
                 <Tile label="Roof" value={a.roof_type ? titleCase(String(a.roof_type).replace(/_/g, ' ')) : ''} />

@@ -27,7 +27,7 @@ export function bookingRoutes(ctx: Ctx) {
   r.use(['/slots', '/bookings'], authenticate(ctx)); // scoped: this router is mounted at /api and must not 401 unknown routes
 
   r.post('/slots/lock', requireRole('customer'), async (req, res) => {
-    const b = parse(z.object({ areaId: z.uuid(), sportId: z.number().int().positive(), startsAt: z.iso.datetime({ offset: true }), durationMinutes: z.number().int().min(30).max(720) }), req.body);
+    const b = parse(z.object({ areaId: z.uuid(), sportId: z.number().int().positive(), startsAt: z.iso.datetime({ offset: true }), durationMinutes: z.number().int().min(30).max(1440) }), req.body);
     const u = (await ctx.db.query('SELECT email_verified, phone, phone_verified FROM users WHERE id=$1', [req.user!.id])).rows[0];
     if (!u.phone) throw new HttpError(403, 'Please add your mobile number in My Profile before booking', 'phone_missing');
     if (!u.email_verified) throw new HttpError(403, 'Please verify your email before booking', 'email_unverified');
@@ -48,7 +48,7 @@ export function bookingRoutes(ctx: Ctx) {
 
   /** Book the same slot every week for 2 to 8 weeks, paid in one go. */
   r.post('/bookings/recurring', requireRole('customer'), async (req, res) => {
-    const b = parse(z.object({ areaId: z.uuid(), sportId: z.number().int().positive(), startsAt: z.iso.datetime({ offset: true }), durationMinutes: z.number().int().min(30).max(720), weeks: z.number().int().min(2).max(8), useWallet: z.boolean().optional() }), req.body);
+    const b = parse(z.object({ areaId: z.uuid(), sportId: z.number().int().positive(), startsAt: z.iso.datetime({ offset: true }), durationMinutes: z.number().int().min(30).max(1440), weeks: z.number().int().min(2).max(8), useWallet: z.boolean().optional() }), req.body);
     const u = (await ctx.db.query('SELECT email_verified, phone FROM users WHERE id=$1', [req.user!.id])).rows[0];
     if (!u.phone) throw new HttpError(403, 'Please add your mobile number in My Profile before booking', 'phone_missing');
     if (!u.email_verified) throw new HttpError(403, 'Please verify your email before booking', 'email_unverified');

@@ -10,7 +10,7 @@ import { useToast } from '../../lib/toast';
 import { AreasTab, DocumentsTab } from './VenueEditor';
 import { ScheduleModal } from './AreaSchedule';
 import { AreaHoursModal } from './AreaHours';
-import { buildPrices, fmtSlot, slotStarts, toMin, type Day } from '../../lib/schedule';
+import { buildPrices, fmtSlot, slotStarts, toMin, type Day, pastMidnight } from '../../lib/schedule';
 import { FileLink } from '../../components/FileLink';
 import { DAYS, cx, fmtDate, fmtDateTime, fmtRange, fmtTime, money, titleCase, todayISO } from '../../lib/utils';
 
@@ -170,7 +170,7 @@ function AreaScheduleCard({ a, onEdit }: { a: any; onEdit(): void }) {
             <li key={d.dayOfWeek} className={`space-y-0.5 rounded-xl border p-3 text-sm ${d.isClosed ? 'border-line/50 text-muted' : 'border-line'}`}>
               <div className="font-semibold">{DAYS[d.dayOfWeek].slice(0, 3)}</div>
               {d.isClosed ? <div>Closed</div> : (<>
-                <div>{fmtSlot(toMin(d.openTime))} to {fmtSlot(toMin(d.closeTime))}</div>
+                <div>{fmtSlot(toMin(d.openTime))} to {fmtSlot(toMin(d.closeTime))}{pastMidnight(d.openTime, d.closeTime) && <span className="text-xs text-muted"> (next day)</span>}</div>
                 <div className="text-xs text-muted">{slots.length} slot{slots.length === 1 ? '' : 's'}</div>
                 {vals.length > 0 && <div className="text-xs font-semibold">{money(Math.min(...vals))}{Math.max(...vals) !== Math.min(...vals) ? `–${money(Math.max(...vals))}` : ''} / slot</div>}
                 {unpriced > 0 && <div className="text-xs text-warn">{unpriced} unpriced</div>}</>)}

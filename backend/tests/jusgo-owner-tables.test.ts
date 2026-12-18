@@ -117,8 +117,11 @@ describe('venue-owner tables carry JusGo names and fields', () => {
     expect(detail).toEqual(expect.arrayContaining([expect.objectContaining({ date: closed, closed: true, reason: 'Pongal holiday' })]));
     await request(env.app).put(`/api/owner/areas/${f.area.id}/availability`).set(own).send({ days: week, exceptions: [{ date: closed, closed: true }, { date: closed, closed: true }] }).expect(400); // a date twice
     await request(env.app).put(`/api/owner/areas/${f.area.id}/availability`).set(own).send({ days: week.map((d) => ({ ...d, openTime: '00:00', closeTime: '24:00' })), exceptions: [] }).expect(204); // 24 hours, no special dates
-    expect((await slots(normal)).length).toBe(24);
-    expect(await slots(closed)).toHaveLength(24);
+    // the day's own 24 hours, then the next day's first 6 hours: a game can run on past midnight
+    const ownDay = (d: string, xs: any[]) => xs.filter((x) => new Date(x.startsAt).getTime() < new Date(ist(d, '00:00')).getTime() + 86400000);
+    const all = await slots(normal);
+    expect(ownDay(normal, all)).toHaveLength(24); expect(all).toHaveLength(30);
+    expect(ownDay(closed, await slots(closed))).toHaveLength(24);
   });
   it('a staff login can be created inactive (it cannot sign in) and switched on later; the status follows in owner_staff', async () => {
     const admin = await createAdmin(env);

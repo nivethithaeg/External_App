@@ -1,5 +1,5 @@
 import type { Queryable } from '../db.js';
-import { rateAt, toMin, type PriceRule } from './pricing.js';
+import { closeMinOf, rateAt, toMin, type PriceRule } from './pricing.js';
 
 /**
  * The lowest hourly price a customer can really book in each playing area: over every open hour of the week, for every
@@ -22,7 +22,7 @@ export async function areaFromPrices(q: Queryable, areaIds: string[]): Promise<M
     const rs = (rBy.get(a.id) ?? []) as unknown as PriceRule[]; const sp = (sBy.get(a.id) ?? []).map((x: any) => x.sport_id as number);
     let best = Infinity;
     for (const h of hBy.get(a.id) ?? [] as any[]) {
-      const open = toMin(h.o), close = toMin(h.c) || (String(h.c).startsWith('24') ? 1440 : 0);
+      const open = toMin(h.o), close = closeMinOf(h.o, h.c); // may run past midnight
       for (let m = open; m + a.slot_minutes <= close; m += a.slot_minutes)
         for (const s of sp) { const r = rateAt(rs, h.day_of_week, s, m); if (r != null && Number(r) > 0 && Number(r) < best) best = Number(r); }
     }

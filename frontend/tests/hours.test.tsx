@@ -140,12 +140,41 @@ describe('a price under each slot', () => {
     expect(['6:00 AM', '7:00 AM', '8:00 AM'].map((t) => price(t).value)).toEqual(['600', '600', '600']);
     await userEvent.click(tab('Tue')); expect(price('6:00 AM').value).toBe(''); // only Monday was filled
   });
-  it('refuses a closing time that is not after the opening time, and sends nothing', async () => {
+  it('refuses a closing time the same as the opening time, and sends nothing', async () => {
     show(area());
     await userEvent.click(tab('Mon'));
-    await userEvent.selectOptions(screen.getByLabelText('Monday closes hour'), '5'); // 5 AM, before the 6 AM opening
+    await userEvent.selectOptions(screen.getByLabelText('Monday closes hour'), '6'); // 6 AM, the opening time
     await saveSchedule();
-    expect(await screen.findByText(/Monday: closing time must be after opening time/)).toBeInTheDocument(); expect(saved).toEqual([]);
+    expect(await screen.findByText(/Monday: opening and closing time cannot be the same/)).toBeInTheDocument(); expect(saved).toEqual([]);
+  });
+  it('"24 hours" opens the day from 12 AM to the next 12 AM: 24 slots, saved as 00:00 to 24:00; unticking goes back to day hours', async () => {
+    show(area({ pricing: [{ sportId: null, dayType: 'all', dayOfWeek: null, startTime: '00:00', endTime: '24:00', pricePerHour: 500 }] }));
+    await userEvent.click(tab('Mon'));
+    await userEvent.click(screen.getByRole('checkbox', { name: '24 hours' }));
+    expect(screen.getByText(/Open all day: 12:00 AM to 12:00 AM/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Monday opens hour')).toBeNull();
+    const times = slotTimes('Monday');
+    expect(times).toHaveLength(24); expect(times[0]).toBe('12:00 AM'); expect(times[23]).toBe('11:00 PM');
+    await saveSchedule();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0].body.days.find((d: any) => d.dayOfWeek === 1)).toMatchObject({ openTime: '00:00', closeTime: '24:00', isClosed: false });
+  });
+  it('unticking "24 hours" brings back the opening and closing time', async () => {
+    show(area({ availability: days('00:00', '24:00') }));
+    await userEvent.click(tab('Mon'));
+    const box = screen.getByRole('checkbox', { name: '24 hours' }); expect(box).toBeChecked();
+    await userEvent.click(box);
+    expect(screen.getByLabelText('Monday opens hour')).toBeInTheDocument();
+    expect(slotTimes('Monday')[0]).toBe('6:00 AM');
+  });
+  it('a closing time before the opening time is the next day: the day runs past midnight', async () => {
+    show(area());
+    await userEvent.click(tab('Mon'));
+    await userEvent.selectOptions(screen.getByLabelText('Monday closes hour'), '5'); // 5 AM, before the 6 AM opening: 5 AM the next day
+    expect(screen.getByText('next day')).toBeInTheDocument();
+    await saveSchedule();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0].body.days.find((d: any) => d.dayOfWeek === 1)).toMatchObject({ openTime: '06:00', closeTime: '05:00', isClosed: false });
   });
   it('keeps each sport\'s own prices; an empty sport slot shows the all-sports price as a hint', async () => {
     show(area({ pricing: [{ sportId: null, dayType: 'all', dayOfWeek: null, startTime: '06:00', endTime: '09:00', pricePerHour: 500 }] }));
