@@ -17,7 +17,8 @@ export function errorHandler(err: any, req: Request, res: Response, _next: NextF
       details: err.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) } });
   }
   // Postgres: exclusion violation = overlapping reservation, unique violation, FK
-  if (err?.code === '23P01') return res.status(409).json({ error: { code: 'slot_unavailable', message: 'That time slot is no longer available' } });
+  // "Booked on Turf 1": the same ground is taken on a linked playing area (a big turf and its parts)
+  if (err?.code === '23P01') return res.status(409).json({ error: { code: 'slot_unavailable', message: /^Booked on /.test(err.message ?? '') ? `That time slot is not free: ${err.message}` : 'That time slot is no longer available' } });
   if (err?.code === '23505') return res.status(409).json({ error: { code: 'duplicate', message: 'A record with these details already exists' } });
   if (err?.code === '23503') return res.status(409).json({ error: { code: 'in_use', message: 'Record is referenced by other data' } });
   if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: { code: 'bad_json', message: 'Malformed JSON body' } });

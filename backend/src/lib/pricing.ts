@@ -5,10 +5,17 @@ export interface PriceRule {
   priority?: number;
 }
 export const toMin = (t: string) => { const [h, m] = t.split(':'); return Number(h) * 60 + Number(m); };
+/**
+ * Closing time in minutes after the day's midnight. A closing time at or before the opening time is on the next day (open 6 PM, close
+ * 2 AM: 26 * 60), so a day can run past midnight. 24:00 is midnight at the end of the day.
+ */
+export const closeMinOf = (open: string, close: string) => { const o = toMin(open), c = toMin(close); return c <= o ? c + 1440 : c; };
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Most specific matching rule wins: sport-specific beats generic, then one particular weekday, then weekday/weekend, then 'all'. */
 export function rateAt(rules: PriceRule[], dow: number, sportId: number, minute: number): number | null {
+  // past midnight (a day open until 2 AM): the day's own prices for that clock time. The day is not open then itself, so those prices are free for it.
+  minute %= 1440;
   const dayType = dow === 0 || dow === 6 ? 'weekend' : 'weekday';
   const hits = rules.filter((r) =>
     (r.sport_id === null || r.sport_id === sportId) && (r.day_of_week == null || r.day_of_week === dow) && (r.day_type === 'all' || r.day_type === dayType) &&

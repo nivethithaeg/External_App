@@ -233,7 +233,7 @@ export function staffRoutes(ctx: Ctx) {
       await audit(ctx.db, req, 'block.created_by_staff', 'booking', rows[0].id, { areaId: a.id, reason: b.reason });
       ctx.realtime.toVenue(a.venue_id, 'slots:changed', { areaId: a.id });
       res.status(201).json({ block: rows[0] });
-    } catch (e: any) { if (e?.code === '23P01') throw conflict('That time is already booked or blocked', 'slot_unavailable'); throw e; }
+    } catch (e: any) { if (e?.code === '23P01') throw conflict(/^Booked on /.test(e.message) ? `That time is not free: ${e.message}` : 'That time is already booked or blocked', 'slot_unavailable'); throw e; }
   });
   r.delete('/blocks/:id', async (req, res) => {
     const o = await ownerOf(req); need(o, 'BLOCK_SLOTS');

@@ -1,5 +1,5 @@
 import type { Queryable } from '../db.js';
-import { priceFor, round2, toMin, type PriceRule } from './pricing.js';
+import { closeMinOf, priceFor, round2, toMin, type PriceRule } from './pricing.js';
 
 /** What one playing area's day looks like: how many slots, how many a customer can still book, how many have no price. */
 export interface AreaDay {
@@ -58,11 +58,13 @@ async function areaDays(q: Queryable, sel: { owner?: string; venues?: string[]; 
     q.query(`SELECT playing_area_id AS area_id, price_date::text AS price_date, start_time::text AS start_time, end_time::text AS end_time, price_per_hour::float8 AS price_per_hour FROM pricing_date_slots
               WHERE playing_area_id = ANY($1::uuid[]) AND status='ACTIVE' AND price_per_hour > 0 AND price_date >= (now() - interval '2 days')::date`, [ids]),
     q.query(`SELECT venue_id, start_date::text AS start_date, end_date::text AS end_date, percent::float8 AS percent FROM price_adjustments WHERE venue_id = ANY($1::uuid[]) AND end_date >= (now() - interval '2 days')::date`, [venues]),
-    q.query(`SELECT area_id, lower(during) AS s, upper(during) AS e FROM bookings
-              WHERE area_id = ANY($1::uuid[]) AND status IN ('pending','confirmed','completed','blocked') AND (status <> 'pending' OR expires_at > now())
+    // an area's own bookings and holds, and those of the areas on the same ground (a big turf and its parts)
+    q.query(`WITH want AS (SELECT x AS area_id, x AS src FROM unnest($1::uuid[]) x UNION ALL SELECT area_id, linked_id FROM area_links WHERE area_id = ANY($1::uuid[]))
+             SELECT w.area_id, lower(during) AS s, upper(during) AS e FROM bookings b JOIN want w ON w.src = b.area_id
+              WHERE status IN ('pending','confirmed','completed','blocked') AND (status <> 'pending' OR expires_at > now())
                 AND during && tstzrange($2::timestamptz, $3::timestamptz)
              UNION ALL
-             SELECT area_id, lower(during), upper(during) FROM slot_locks WHERE area_id = ANY($1::uuid[]) AND expires_at > now()`, [ids, span.from, span.to]),
+             SELECT w.area_id, lower(during), upper(during) FROM slot_locks l JOIN want w ON w.src = l.area_id WHERE expires_at > now()`, [ids, span.from, span.to]),
   ]);
   const by = <T extends { area_id?: string; venue_id?: string }>(rows: T[], key: 'area_id' | 'venue_id') => { const m = new Map<string, T[]>(); for (const r of rows) { const k = (r as any)[key]; m.set(k, [...(m.get(k) ?? []), r]); } return m; };
   const rulesBy = by(rules.rows, 'area_id'), datesBy = by(dateSlots.rows, 'area_id'), adjBy = by(adj.rows, 'venue_id'), busyBy = by(busy.rows, 'area_id');
@@ -71,7 +73,7 @@ async function areaDays(q: Queryable, sel: { owner?: string; venues?: string[]; 
     const out: AreaDay = { areaId: x.id, areaName: x.name, venueId: x.venue_id, venueName: x.venue_name, dayOffset: x.k, date: x.d, total: 0, open: 0, unpriced: 0, freeStarts: [] };
     if (x.closed || !x.open_time || !x.close_time || !x.sport_id) return out;
     const step = x.slot_minutes as number, dur = x.min_duration_minutes as number;
-    const openMin = toMin(x.open_time), closeMin = toMin(x.close_time) || (x.close_time.startsWith('24') ? 1440 : 0);
+    const openMin = toMin(x.open_time), closeMin = closeMinOf(x.open_time, x.close_time); // may run past midnight
     const own = (datesBy.get(x.id) ?? []).filter((r: any) => r.price_date === x.d);
     const dayRules: PriceRule[] = [...(rulesBy.get(x.id) ?? []) as any[], ...own.map((r: any) => ({ sport_id: null, day_type: 'all' as const, day_of_week: null, start_time: r.start_time, end_time: r.end_time, price_per_hour: r.price_per_hour, priority: 1 }))];
     const change = (adjBy.get(x.venue_id) ?? []).find((r: any) => r.start_date <= x.d && x.d <= r.end_date) as any;

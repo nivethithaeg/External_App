@@ -35,12 +35,13 @@ describe('slot sizes from 30 minutes to 5 hours', () => {
     const slots = (await request(env.app).get(`/api/areas/${area.id}/slots`).query({ date: day, sportId: fx.football.id, duration: 60 }).expect(200)).body.slots as any[];
     expect(slots.slice(0, 2).map((s) => new Date(s.startsAt).toISOString())).toEqual([ist(day, '06:00'), ist(day, '07:00')].map((x) => new Date(x).toISOString()));
     expect(slots[0].price).toBe(500);
-    await request(env.app).get(`/api/areas/${area.id}/slots`).query({ date: day, sportId: fx.football.id, duration: 240 }).expect(400); // longer than the longest booking
-    // a booking still has to be at least 2 hours and at most 3
+    await request(env.app).get(`/api/areas/${area.id}/slots`).query({ date: day, sportId: fx.football.id, duration: 240 }).expect(200); // there is no longest booking
+    // a booking still has to be at least 2 hours; there is no longest booking
     const c = await registerUser(env, 'customer');
     const lock = (min: number, at: string) => request(env.app).post('/api/slots/lock').set(c.auth).send({ areaId: area.id, sportId: fx.football.id, startsAt: ist(day, at), durationMinutes: min });
     expect((await lock(60, '08:00').expect(400)).body.error.code).toBe('bad_duration');
-    await lock(240, '08:00').expect(400);
+    await lock(240, '08:00').expect(201); // 4 hours: there is no longest booking
+    await lock(120, '13:00').expect(201);
     await lock(120, '08:00').expect(201);
   });
 });

@@ -10,8 +10,9 @@ import { openCheckout, isPaymentNotCompleted } from '../lib/razorpay';
 import { cx, durationLabel, fmtDate, fmtTime, money, todayISO } from '../lib/utils';
 import { Button, ErrorBox, Modal, Select, Spinner } from './ui';
 
-export interface AreaInfo { id: string; name: string; surface?: string; slot_minutes: number; min_duration_minutes: number; max_duration_minutes: number; sports: { id: number; name: string }[]; images?: { id: string; url: string }[]; instant_booking?: boolean }
-interface Slot { startsAt: string; endsAt: string; price: number | null; available: boolean; reason?: string }
+export interface AreaInfo { id: string; name: string; surface?: string; slot_minutes: number; min_duration_minutes: number; max_duration_minutes?: number; sports: { id: number; name: string }[]; images?: { id: string; url: string }[]; instant_booking?: boolean }
+/** `on`: the linked playing area on the same ground whose booking takes this slot ("Booked on Turf 1") */
+interface Slot { startsAt: string; endsAt: string; price: number | null; available: boolean; reason?: string; on?: string }
 interface Lock { lockId: string; expiresAt: string; startsAt: string; endsAt: string; price: number }
 
 /** The customer's choices are kept for a few minutes while they log in or sign up, then restored when they come back to this venue. */
@@ -47,12 +48,10 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
     : { ...picked[0], endsAt: picked[picked.length - 1].endsAt, price: picked.some((x) => x.price == null) ? null : Math.round(picked.reduce((n, x) => n + (x.price ?? 0), 0) * 100) / 100 } as Slot, [picked]);
   const pick = (s: Slot) => setPicked((cur) => {
     if (!area || !cur.length) return [s];
-    const multi = area.max_duration_minutes > area.slot_minutes; // neighbouring slots can be joined, up to the area's longest booking
     const first = cur[0], last = cur[cur.length - 1]; const i = cur.findIndex((x) => x.startsAt === s.startsAt);
     if (i >= 0) return cur.length === 1 ? [] : i === 0 ? cur.slice(1) : i === cur.length - 1 ? cur.slice(0, -1) : [s];
-    const span = (a: Slot, b: Slot) => (new Date(b.endsAt).getTime() - new Date(a.startsAt).getTime()) / 60000;
-    if (multi && s.startsAt === last.endsAt && span(first, s) <= area.max_duration_minutes) return [...cur, s];
-    if (multi && s.endsAt === first.startsAt && span(s, last) <= area.max_duration_minutes) return [s, ...cur];
+    if (s.startsAt === last.endsAt) return [...cur, s]; // neighbouring slots join up: there is no longest booking
+    if (s.endsAt === first.startsAt) return [s, ...cur];
     return [s];
   });
   const bookMinutes = selected ? Math.round((new Date(selected.endsAt).getTime() - new Date(selected.startsAt).getTime()) / 60000) : 0;
@@ -187,7 +186,13 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
   const sportName = area?.sports.find((x) => x.id === sportId)?.name;
   // Only what a customer can still act on: slots that have already started, and ones with no price set, are not shown. Booked and held ones stay visible as taken.
   // the time chosen on home (From / To): only slots that start inside it, unless the customer asks for every time
-  const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: timezone });
+  // a venue open past midnight lists its after-midnight slots on the day they belong to, marked "next day"
+  const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: timezone });
+  const nextDay = (iso: string) => dayOf(iso) > date;
+  /** clock time of a slot on the chosen day: after midnight it counts on (01:00 the next day is 25:00), so From / To still work */
+  const hhmm = (iso: string) => { const t = new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: timezone }); return nextDay(iso) ? `${Number(t.slice(0, 2)) + 24}${t.slice(2)}` : t; };
+  /** an end time, with "(next day)" when the game ends after midnight */
+  const endTime = (s: { startsAt: string; endsAt: string }) => `${fmtTime(s.endsAt, timezone)}${dayOf(new Date(Date.parse(s.endsAt) - 1).toISOString()) > dayOf(s.startsAt) ? ' (next day)' : ''}`; // ending at midnight is not the next day
   const windowOn = !allTimes && !!(timeFrom || timeTo);
   const to12 = (t: string) => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
   const slots = allSlots.filter((s) => s.reason !== 'past' && s.reason !== 'unpriced' && (!windowOn || ((!timeFrom || hhmm(s.startsAt) >= timeFrom) && (!timeTo || hhmm(s.startsAt) < timeTo))));
@@ -222,17 +227,17 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
             {slots.map((s, si) => (
               <button key={s.startsAt} style={{ animationDelay: `${Math.min(si, 24) * 22}ms` }} role="option" aria-selected={picked.some((x) => x.startsAt === s.startsAt)} disabled={!s.available} onClick={() => { pick(s); setError(''); }}
                 className={cx('slot-in rounded-xl border px-2 py-2 text-left text-sm transition duration-150 enabled:hover:-translate-y-0.5 enabled:active:scale-95', picked.some((x) => x.startsAt === s.startsAt) ? 'slot-picked scale-[1.03] border-brand bg-brand text-brand-ink shadow-[0_6px_16px_-8px_rgb(var(--brand)/.8)]' : s.available ? 'border-line hover:border-brand' : 'cursor-not-allowed border-line/50 bg-surface2/40 text-muted line-through opacity-60')}>
-                <div className="font-semibold">{fmtTime(s.startsAt, timezone)}</div>
-                <div className="text-xs">{s.available ? (discountPercent > 0 && s.price != null ? <><s className="opacity-60">{money(s.price)}</s> {money(Math.round(s.price * (100 - discountPercent)) / 100)}</> : money(s.price)) : <span className="no-underline">{REASON[s.reason ?? ''] ?? 'Taken'}</span>}</div>
+                <div className="font-semibold">{fmtTime(s.startsAt, timezone)}{nextDay(s.startsAt) && <span className="ml-1 text-[10px] font-bold uppercase tracking-wide opacity-75">next day</span>}</div>
+                <div className="text-xs">{s.available ? (discountPercent > 0 && s.price != null ? <><s className="opacity-60">{money(s.price)}</s> {money(Math.round(s.price * (100 - discountPercent)) / 100)}</> : money(s.price)) : <span className="no-underline">{s.on ? `Booked on ${s.on}` : REASON[s.reason ?? ''] ?? 'Taken'}</span>}</div>
               </button>))}
           </div>)}
-        {area && area.max_duration_minutes > area.slot_minutes && slots.length > 1 && (
-          <p className="mt-2 text-xs text-muted" role="status">{picked.length > 1 ? `${picked.length} slots picked · ${durationLabel(bookMinutes)}. ` : ''}{tooShort ? <b className="text-warn">Pick at least {durationLabel(area.min_duration_minutes)}: tap the free slots next to it. </b> : null}To book more than one slot, tap the free slots next to it (up to {durationLabel(area.max_duration_minutes)}).</p>)}
+        {area && slots.length > 1 && (
+          <p className="mt-2 text-xs text-muted" role="status">{picked.length > 1 ? `${picked.length} slots picked · ${durationLabel(bookMinutes)}. ` : ''}{tooShort ? <b className="text-warn">Pick at least {durationLabel(area.min_duration_minutes)}: tap the free slots next to it. </b> : null}To book more than one slot, tap the free slots next to it.</p>)}
       </div>
 
       {selected && (
         <div className="summary-in space-y-3 rounded-xl border border-line bg-surface2/50 p-4">
-          <div className="flex justify-between text-sm"><span className="text-muted">{fmtDate(selected.startsAt, timezone)}</span><span className="font-semibold">{fmtTime(selected.startsAt, timezone)} – {fmtTime(selected.endsAt, timezone)}</span></div>
+          <div className="flex justify-between text-sm"><span className="text-muted">{fmtDate(selected.startsAt, timezone)}</span><span className="font-semibold">{fmtTime(selected.startsAt, timezone)} – {endTime(selected)}</span></div>
           <div className="flex gap-2"><input className="field !py-2 uppercase" placeholder="Coupon code" aria-label="Coupon code" value={coupon} onChange={(e) => { setCoupon(e.target.value); setCouponInfo(null); setCouponErr(''); }} />
             <Button variant="ghost" onClick={applyCoupon} loading={busy === 'coupon'} disabled={coupon.trim().length < 2}>Apply</Button></div>
           {couponErr && <p role="alert" className="text-xs text-danger">{couponErr}</p>}
@@ -255,7 +260,7 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
             <p className="font-display text-2xl font-bold">{venueName}</p>
             <p className="text-muted">{area.name}{sportName ? ` · ${sportName}` : ''}</p>
             <p className="mt-2 font-semibold">{fmtDate(selected.startsAt, timezone)}</p>
-            <p>{fmtTime(selected.startsAt, timezone)} – {fmtTime(selected.endsAt, timezone)} <span className="text-muted">· {durationLabel(bookMinutes)}</span></p></div>
+            <p>{fmtTime(selected.startsAt, timezone)} – {endTime(selected)} <span className="text-muted">· {durationLabel(bookMinutes)}</span></p></div>
 
           <fieldset className="space-y-3 rounded-xl border border-line p-3 text-sm"><legend className="px-1 text-xs font-semibold uppercase tracking-wide text-muted">Options</legend>
             <label className="flex items-center justify-between gap-3"><span><b>Repeat weekly</b><span className="block text-xs text-muted">Same slot every week, paid in one go. Each week can be cancelled on its own.</span></span>

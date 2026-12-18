@@ -4,10 +4,14 @@ import { apiError, put } from '../../lib/api';
 import { useToast } from '../../lib/toast';
 import { Button, Modal, Select, TimeInput } from '../../components/ui';
 import { DAYS, cx } from '../../lib/utils';
-import { buildPrices, defaultRule, fmtSlot, slotStarts, toMin, toRules, unpricedCount, type Day, type Prices, type Scope } from '../../lib/schedule';
+import { buildPrices, defaultRule, fmtSlot, pastMidnight, slotStarts, toMin, toRules, unpricedCount, type Day, type Prices, type Scope } from '../../lib/schedule';
 
 /** The slot whose price was copied; Paste puts that price on another slot. */
 type Copy = { scope: Scope; dow: number; m: number };
+
+/** Open 24 hours: from midnight to the next midnight (the backend takes a closing time of 24:00). */
+const ALL_DAY = { openTime: '00:00', closeTime: '24:00' }, DAYTIME = { openTime: '06:00', closeTime: '23:00' };
+const isAllDay = (d: Day) => d.openTime === '00:00' && d.closeTime === '24:00';
 
 /**
  * One window for a playing area's opening hours and prices. Set when each day opens and closes and the slots appear for exactly those
@@ -85,8 +89,8 @@ export function ScheduleModal({ area, sports, onClose, onSaved }: { area: any; s
   const changed = [...touched].sort(); const untouched = days.filter((d) => !touched.has(d.dayOfWeek) && !d.isClosed).map((d) => d.dayOfWeek);
   const names = (ds: number[]) => ds.map((d) => DAYS[d].slice(0, 3)).join(', ');
   const trySave = () => {
-    setErr(''); const bad = days.find((d) => !d.isClosed && toMin(d.closeTime) <= toMin(d.openTime));
-    if (bad) return setErr(`${DAYS[bad.dayOfWeek]}: closing time must be after opening time`);
+    setErr(''); const bad = days.find((d) => !d.isClosed && toMin(d.closeTime) === toMin(d.openTime)); // closing before opening: the next day
+    if (bad) return setErr(`${DAYS[bad.dayOfWeek]}: opening and closing time cannot be the same. To stay open all day, tick 24 hours.`);
     if (changed.length > 0 && untouched.length > 0) return setOnlySome(true); save.mutate(undefined); };
   /** Copy one changed day to every other day, then save. */
   const copyToAllAndSave = () => {
@@ -98,8 +102,8 @@ export function ScheduleModal({ area, sports, onClose, onSaved }: { area: any; s
   const save = useMutation({
     mutationFn: (over?: { days: Day[]; prices: Prices }) => {
       const days_ = over?.days ?? days; const prices_ = over?.prices ?? prices;
-      const bad = days_.find((d) => !d.isClosed && toMin(d.closeTime) <= toMin(d.openTime));
-      if (bad) throw new Error(`${DAYS[bad.dayOfWeek]}: closing time must be after opening time`);
+      const bad = days_.find((d) => !d.isClosed && toMin(d.closeTime) === toMin(d.openTime));
+      if (bad) throw new Error(`${DAYS[bad.dayOfWeek]}: opening and closing time cannot be the same. To stay open all day, tick 24 hours.`);
       // a slot at the default price is not saved as a price of its own: it keeps following the default
       const own: Prices = defSlot === undefined ? prices_ : { ...prices_, all: Object.fromEntries(Object.entries(prices_.all ?? {}).map(([d, row]) => [d, Object.fromEntries(Object.entries(row).filter(([, v]) => v !== defSlot))])) };
       return put(`/owner/areas/${area.id}/schedule`, { days: days_, rules: [...toRules(own, days_, step), ...(def ? [{ sportId: null, dayType: 'all' as const, dayOfWeek: null, startTime: '00:00', endTime: '24:00', pricePerHour: Number(def.pricePerHour) }] : [])] }); // the default price is kept
@@ -122,9 +126,12 @@ export function ScheduleModal({ area, sports, onClose, onSaved }: { area: any; s
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
           <b className="w-24">{DAYS[dow]}</b>
           <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={day.isClosed} onChange={(e) => patchDay(dow, { isClosed: e.target.checked })} />Closed all day</label>
+          <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" disabled={day.isClosed} checked={!day.isClosed && isAllDay(day)} onChange={(e) => patchDay(dow, e.target.checked ? ALL_DAY : DAYTIME)} />24 hours</label>
+          {!day.isClosed && isAllDay(day) ? <span className="text-xs font-semibold text-muted">Open all day: 12:00 AM to 12:00 AM (next day)</span> : <>
           <TimeInput ariaLabel={`${DAYS[dow]} opens`} disabled={day.isClosed} value={day.openTime} onChange={(v) => patchDay(dow, { openTime: v })} />
           <span className="text-muted">to</span>
           <TimeInput ariaLabel={`${DAYS[dow]} closes`} disabled={day.isClosed} value={day.closeTime} onChange={(v) => patchDay(dow, { closeTime: v })} />
+          {!day.isClosed && pastMidnight(day.openTime, day.closeTime) && <span className="text-xs font-semibold text-muted">next day</span>}</>}
           <button type="button" aria-expanded={!!dayCopy} onClick={() => setDayCopy(dayCopy ? null : [])} className="ml-auto rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold hover:bg-surface2">Copy this day to ▾</button>
         </div>
 

@@ -10,6 +10,10 @@ export type Prices = Record<string, Record<number, Record<number, number>>>;
 export const isDefaultRule = (r: Rule) => r.sportId == null && r.dayType === 'all' && r.dayOfWeek == null && r.startTime.slice(0, 5) === '00:00' && r.endTime.slice(0, 5) === '24:00';
 export const defaultRule = (rules: Rule[]) => rules.find((r) => isDefaultRule(r) && Number(r.pricePerHour) > 0);
 export const toMin = (t: string) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
+/** Closing time in minutes after the day's midnight: a closing time at or before opening is on the next day (open 6 PM, close 2 AM = 26 * 60). */
+export const closeMinOf = (open: string, close: string) => { const o = toMin(open), c = toMin(close); return c <= o ? c + 1440 : c; };
+/** The closing time runs past midnight (into the next day). */
+export const pastMidnight = (open: string, close: string) => closeMinOf(open, close) > 1440;
 export const toHHMM = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 export const fmtSlot = (m: number) => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, '0')} ${(m / 60) % 24 >= 12 ? 'PM' : 'AM'}`;
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -17,13 +21,14 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 /** Start of every whole slot between opening and closing time. A closed day has none. */
 export function slotStarts(d: Day, step: number): number[] {
   if (d.isClosed) return [];
-  const out: number[] = []; const close = toMin(d.closeTime);
+  const out: number[] = []; const close = closeMinOf(d.openTime, d.closeTime); // after midnight: 1440 and up
   for (let m = toMin(d.openTime); m + step <= close; m += step) out.push(m);
   return out;
 }
 
 /** The hourly rate a rule set gives one slot, looking only at the rules of one scope. The most specific rule wins: one weekday, then weekday/weekend, then every day. */
 export function rateFor(rules: Rule[], scope: Scope, dow: number, minute: number): number | null {
+  minute %= 1440; // past midnight the day's own prices for that clock time are used (the day is not open then itself)
   const dayType = dow === 0 || dow === 6 ? 'weekend' : 'weekday';
   const hits = rules.filter((r) => Number(r.pricePerHour) > 0 && !isDefaultRule(r) && (scope === 'all' ? r.sportId === null : r.sportId === scope) && (r.dayOfWeek == null || r.dayOfWeek === dow)
     && (r.dayType === 'all' || r.dayType === dayType) && toMin(r.startTime) <= minute && minute < toMin(r.endTime));
@@ -54,8 +59,10 @@ export function toRules(prices: Prices, days: Day[], step: number): Rule[] {
     const sportId = key === 'all' ? null : Number(key);
     for (const d of days) {
       const row = byDay[d.dayOfWeek] ?? {}; let start: number | null = null; let price = 0; let prev = 0;
-      const flush = () => { if (start !== null) out.push({ sportId, dayType: 'all', dayOfWeek: d.dayOfWeek, startTime: toHHMM(start), endTime: toHHMM(prev + step), pricePerHour: round2((price * 60) / step) }); start = null; };
+      // a slot past midnight is saved at its clock time (1 AM), as a price of this day
+      const flush = () => { if (start !== null) { const off = start >= 1440 ? 1440 : 0; out.push({ sportId, dayType: 'all', dayOfWeek: d.dayOfWeek, startTime: toHHMM(start - off), endTime: toHHMM(prev + step - off), pricePerHour: round2((price * 60) / step) }); } start = null; };
       for (const m of slotStarts(d, step)) {
+        if (m === 1440) flush(); // a rule never runs across midnight
         const p = row[m];
         if (p === undefined || !(p > 0)) { flush(); continue; } // an empty or ₹0 slot has no price: it is not saved, so it cannot be booked
         if (start !== null && p === price && m === prev + step) { prev = m; continue; }

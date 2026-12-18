@@ -16,10 +16,13 @@ const hhmm = (t?: string | null) => (t ?? '').slice(0, 5);
 const label12 = (h: number, m: number) => `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 const TIMES = Array.from({ length: 48 }, (_, i) => { const h = Math.floor(i / 2), m = (i % 2) * 30; return { value: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`, label: label12(h, m) }; });
 
-function TimeSelect12({ label, value, onChange, midnightEnd }: { label: string; value: string; onChange(v: string): void; midnightEnd?: boolean }) {
+/** With `opens` (a closing time): the times up to the opening time are on the next day, listed after midnight, so a day can run until 2 AM. */
+function TimeSelect12({ label, value, onChange, midnightEnd, opens }: { label: string; value: string; onChange(v: string): void; midnightEnd?: boolean; opens?: string }) {
+  const later = opens ? TIMES.filter((t) => t.value > opens) : TIMES, nextDay = opens ? TIMES.filter((t) => t.value !== '00:00' && t.value < opens) : [];
   return <select aria-label={label} className="field !w-auto !py-1.5" value={value} onChange={(e) => onChange(e.target.value)}>
     {!TIMES.some((t) => t.value === value) && value !== '24:00' && <option value={value}>{value || 'Select'}</option>}
-    {TIMES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}{midnightEnd && <option value="24:00">12:00 AM (midnight)</option>}</select>;
+    {later.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}{midnightEnd && <option value="24:00">12:00 AM (midnight)</option>}
+    {nextDay.length > 0 && <optgroup label="Next day (after midnight)">{nextDay.map((t) => <option key={t.value} value={t.value}>{t.label} (next day)</option>)}</optgroup>}</select>;
 }
 function Toggle({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange(v: boolean): void; disabled?: boolean }) {
   return <label className={cx('inline-flex cursor-pointer items-center gap-2 text-sm', disabled && 'opacity-60')}><input type="checkbox" role="switch" aria-label={label} className="h-4 w-4 accent-brand" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />{label}</label>;
@@ -37,8 +40,9 @@ export function AreaHoursModal({ area, onClose, onSaved }: { area: any; onClose(
   const setDay = (d: number, patch: Partial<Day>) => setDays((all) => all.map((x) => (x.day === d ? { ...x, ...patch } : x)));
   const setE = (i: number, patch: Partial<Ex>) => setEx((all) => all.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const priceErr = !(Number(basePrice) > 0) ? 'Enter the default price (more than 0).' : Number(basePrice) > 100000 ? 'The price can be at most ₹100000 an hour.' : '';
-  const dayErr = (d: Day) => (!d.closed && d.close <= d.open ? 'Closing time must be after opening time.' : '');
-  const exErr = (x: Ex) => (!x.date ? 'Pick the date.' : !x.closed && x.close <= x.open ? 'Closing time must be after opening time.' : '');
+  // a closing time before the opening time is on the next day (open until 2 AM)
+  const dayErr = (d: Day) => (!d.closed && d.close === d.open ? 'Opening and closing time cannot be the same.' : '');
+  const exErr = (x: Ex) => (!x.date ? 'Pick the date.' : !x.closed && x.close === x.open ? 'Opening and closing time cannot be the same.' : '');
   const noDay = days.every((d) => d.closed);
   const dup = new Set(ex.map((x) => x.date).filter(Boolean)).size !== ex.filter((x) => x.date).length;
   const save = useMutation({
@@ -62,7 +66,7 @@ export function AreaHoursModal({ area, onClose, onSaved }: { area: any; onClose(
             <li key={n} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-3"><span className="w-24 text-sm font-semibold">{DAYS[n]}</span>
               <Toggle label={d.closed ? 'Closed' : 'Open'} checked={!d.closed} onChange={(open) => setDay(n, open ? { closed: false, ...DAYTIME } : { closed: true })} />
               {!d.closed && <Toggle label="24 hours" checked={isAllDay(d.open, d.close)} onChange={(on) => setDay(n, on ? ALL_DAY : DAYTIME)} />}
-              {!d.closed && !isAllDay(d.open, d.close) && <div className="flex flex-wrap items-center gap-2"><TimeSelect12 label={`${DAYS[n]} opens`} value={d.open} onChange={(v) => setDay(n, { open: v })} /><span className="text-muted">to</span><TimeSelect12 label={`${DAYS[n]} closes`} midnightEnd value={d.close} onChange={(v) => setDay(n, { close: v })} /></div>}
+              {!d.closed && !isAllDay(d.open, d.close) && <div className="flex flex-wrap items-center gap-2"><TimeSelect12 label={`${DAYS[n]} opens`} value={d.open} onChange={(v) => setDay(n, { open: v })} /><span className="text-muted">to</span><TimeSelect12 label={`${DAYS[n]} closes`} midnightEnd opens={d.open} value={d.close} onChange={(v) => setDay(n, { close: v })} /></div>}
               <button type="button" className="ml-auto text-sm font-semibold underline" onClick={() => setDays((all) => all.map((x) => ({ ...x, closed: d.closed, open: d.open, close: d.close })))}>Same for all days</button>
               {attempted && dayErr(d) && <p role="alert" className="basis-full text-xs text-danger">{dayErr(d)}</p>}</li>); })}</ul>
           {attempted && noDay && <p role="alert" className="text-xs text-danger">Keep at least one day open.</p>}
@@ -75,7 +79,7 @@ export function AreaHoursModal({ area, onClose, onSaved }: { area: any; onClose(
                 <div><label className="field-label mb-1 block text-xs font-semibold uppercase tracking-wide text-muted" htmlFor={`ex-date-${i}`}>Date</label><input id={`ex-date-${i}`} type="date" className="field !w-44" value={x.date} onChange={(e) => setE(i, { date: e.target.value })} /></div>
                 <Toggle label="Closed all day" checked={x.closed} onChange={(c) => setE(i, c ? { closed: true, open: '', close: '' } : { closed: false, ...DAYTIME })} />
                 {!x.closed && <Toggle label="24 hours" checked={isAllDay(x.open, x.close)} onChange={(on) => setE(i, on ? ALL_DAY : DAYTIME)} />}
-                {!x.closed && !isAllDay(x.open, x.close) && <div className="flex flex-wrap items-center gap-2"><TimeSelect12 label="Opens" value={x.open} onChange={(v) => setE(i, { open: v })} /><span className="text-muted">to</span><TimeSelect12 label="Closes" midnightEnd value={x.close} onChange={(v) => setE(i, { close: v })} /></div>}
+                {!x.closed && !isAllDay(x.open, x.close) && <div className="flex flex-wrap items-center gap-2"><TimeSelect12 label="Opens" value={x.open} onChange={(v) => setE(i, { open: v })} /><span className="text-muted">to</span><TimeSelect12 label="Closes" midnightEnd opens={x.open} value={x.close} onChange={(v) => setE(i, { close: v })} /></div>}
                 <div className="min-w-[10rem] flex-1"><label className="field-label mb-1 block text-xs font-semibold uppercase tracking-wide text-muted" htmlFor={`ex-reason-${i}`}>Reason <span className="font-normal normal-case">(Optional)</span></label><input id={`ex-reason-${i}`} className="field" value={x.reason} maxLength={100} placeholder="e.g. Pongal holiday" onChange={(e) => setE(i, { reason: e.target.value })} /></div>
                 <Button type="button" variant="ghost" aria-label={`Remove special date ${i + 1}`} onClick={() => setEx(ex.filter((_, j) => j !== i))}>🗑</Button></div>
                 {attempted && exErr(x) && <p role="alert" className="mt-1 text-xs text-danger">{exErr(x)}</p>}</li>))}</ul>)}

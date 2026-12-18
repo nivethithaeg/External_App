@@ -37,7 +37,7 @@ export async function lockSlot(ctx: Ctx, user: AuthUser, input: { areaId: string
     const range = [qt.startsAt.toISOString(), qt.endsAt.toISOString()];
     // Free the slot of any unpaid hold that has run out, and of this customer's own unpaid hold (they came back after closing the payment window).
     const stale = await q.query(
-      `UPDATE bookings SET status='expired', cancel_reason='Payment not completed in time' WHERE area_id=$1 AND status='pending' AND during && tstzrange($2::timestamptz,$3::timestamptz,'[)')
+      `UPDATE bookings SET status='expired', cancel_reason='Payment not completed in time' WHERE (area_id=$1 OR area_id IN (SELECT linked_id FROM area_links WHERE area_id=$1)) AND status='pending' AND during && tstzrange($2::timestamptz,$3::timestamptz,'[)')
          AND (expires_at <= $4::timestamptz OR (customer_id=$5 AND NOT is_split AND series_id IS NULL AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.booking_id=bookings.id AND p.status='captured'))) RETURNING id`,
       [input.areaId, ...range, now.toISOString(), user.id]);
     for (const r of stale.rows) { await releaseCoupon(q, r.id); await releaseWalletFor(q, r.id, now); }
@@ -45,6 +45,12 @@ export async function lockSlot(ctx: Ctx, user: AuthUser, input: { areaId: string
       `SELECT 1 FROM bookings WHERE area_id=$1 AND status IN ('pending','confirmed','completed','blocked') AND during && tstzrange($2::timestamptz,$3::timestamptz,'[)') LIMIT 1`,
       [input.areaId, ...range]);
     if (taken.rows[0]) throw conflict('That slot has just been taken', 'slot_unavailable');
+    const linked = (await q.query( // the same ground booked or held on a linked area (a big turf and its parts)
+      `SELECT a.name FROM playing_areas a WHERE a.id IN (SELECT linked_id FROM area_links WHERE area_id=$1) AND (
+         EXISTS (SELECT 1 FROM bookings b WHERE b.area_id=a.id AND b.status IN ('pending','confirmed','completed','blocked') AND b.during && tstzrange($2::timestamptz,$3::timestamptz,'[)'))
+         OR EXISTS (SELECT 1 FROM slot_locks l WHERE l.area_id=a.id AND l.during && tstzrange($2::timestamptz,$3::timestamptz,'[)'))) ORDER BY a.name LIMIT 1`,
+      [input.areaId, ...range])).rows[0];
+    if (linked) throw conflict(`That slot is not free: booked on ${linked.name}, which shares this ground.`, 'slot_unavailable');
     const expires = new Date(now.getTime() + lockMinutes * 60000);
     // The EXCLUDE constraint is the real arbiter if two users race here (-> 23P01 -> HTTP 409).
     const ins = await q.query(

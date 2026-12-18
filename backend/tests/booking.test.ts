@@ -140,7 +140,7 @@ describe('booking flow & payment verification', () => {
     expect((await lockReq(c, ist(dateIn(7), '10:30'))).status).toBe(400);
     expect((await lockReq(c, ist(dateIn(7), '03:00'))).status).toBe(400);
     expect((await lockReq(c, ist(dateIn(7), '22:00'), 120)).status).toBe(400);
-    expect((await lockReq(c, ist(dateIn(7), '10:00'), 240)).status).toBe(400);
+    expect((await lockReq(c, ist(dateIn(7), '10:00'), 90)).status).toBe(400); // not whole slots (there is no longest booking any more)
     expect((await lockReq(c, ist(dateIn(300), '10:00'))).status).toBe(400);
   });
 });
