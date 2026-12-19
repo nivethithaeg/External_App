@@ -209,6 +209,23 @@ export function AreasTab({ venue }: { venue: any }) {
   const sports = useQuery({ queryKey: ['sports'], queryFn: () => get<{ sports: { id: number; name: string }[] }>('/sports'), staleTime: Infinity });
   const refresh = () => { qc.invalidateQueries({ queryKey: ['owner-venue', venue.id] }); qc.invalidateQueries({ queryKey: ['jusgo-managed'] }); };
   const remove = useMutation({ mutationFn: (v: { id: string; reason?: string }) => del(`/owner/areas/${v.id}`, v.reason ? { reason: v.reason } : undefined), onSuccess: () => { setConfirmDel(null); setDelReason(''); refresh(); qc.invalidateQueries({ queryKey: ['owner-areas'] }); toast('Sent to PlaynX for approval. The area is closed for booking straight away; its bookings are kept.', 'info'); }, onError: (e) => toast(apiError(e), 'error') });
+  // a link is removed on the big area only, for all its parts at once; a part is deleted only after that
+  const [unlinkOf, setUnlinkOf] = useState<{ big: any; thenDelete: any | null } | null>(null);
+  const nameOf = (id: string) => venue.areas.find((x: any) => x.id === id)?.name ?? 'the big area';
+  const partsOf = (big: any) => ((big?.part_ids ?? []) as string[]).map(nameOf);
+  const unlink = useMutation({ mutationFn: (big: any) => post(`/owner/areas/${big.id}/unlink`, {}),
+    onSuccess: (_r, big) => { refresh(); qc.invalidateQueries({ queryKey: ['owner-areas'] }); toast(`Link removed: ${[big.name, ...partsOf(big)].join(', ')} are booked separately now.`);
+      setUnlinkOf(null); },
+    onError: (e) => toast(apiError(e), 'error') });
+  // edit the link of a big area: swap a wrong part, add one, take one out (2 or more parts)
+  const [editLink, setEditLink] = useState<{ big: any; parts: string[] } | null>(null);
+  const linkChoices = (big: any) => venue.areas.filter((x: any) => x.id !== big.id && !x.deletion_status && ((x.parent_area_id === big.id) || (!x.parent_area_id && !(x.part_ids ?? []).length)));
+  const saveLink = useMutation({ mutationFn: (v: { big: any; parts: string[] }) => put(`/owner/areas/${v.big.id}/parts`, { partIds: v.parts }),
+    onSuccess: (_r, v) => { refresh(); qc.invalidateQueries({ queryKey: ['owner-areas'] }); setEditLink(null); toast(`Link saved: ${v.big.name} = ${v.parts.map(nameOf).join(' + ')}.`); } });
+  const askDelete = (a: any) => {
+    const big = a.parent_area_id ? venue.areas.find((x: any) => x.id === a.parent_area_id) : null;
+    if (big) { unlink.reset(); setUnlinkOf({ big, thenDelete: a }); } else { setDelReason(''); remove.reset(); setConfirmDel(a); }
+  };
   const undoDelete = useMutation({ mutationFn: (aid: string) => post(`/owner/areas/${aid}/cancel-deletion`, {}), onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: ['owner-areas'] }); toast('Delete request cancelled. The area is back as it was.'); }, onError: (e) => toast(apiError(e), 'error') });
   const toggle = useMutation({
     mutationFn: (a: any) => put(`/owner/areas/${a.id}`, { isActive: !a.is_active, ...(a.is_active && a.__how ? { bookings: a.__how } : {}) }),
@@ -243,9 +260,9 @@ export function AreasTab({ venue }: { venue: any }) {
             {(photos.length === 0 || jusgo.isManaged(venue.id, a.id)) && !gone && <button type="button" data-jusgo-free onClick={() => setEdit(a)} className="absolute bottom-3 left-3 rounded-full bg-black/60 px-3 py-1 text-xs font-semibold text-white hover:bg-black/80">{photos.length ? 'Edit photos' : '+ Add photos'}</button>}
           </div>
           <div className="space-y-3 p-5">
-          {((a.part_ids ?? []).length > 0 || a.parent_area_id) && <p className="mb-1 text-xs text-muted">{(a.part_ids ?? []).length > 0 ? <>Made of <b className="text-ink">{(a.part_ids as string[]).map((id) => venue.areas.find((x: any) => x.id === id)?.name).join(' + ')}</b>{!a.is_active && a.closed_by_part ? ' · closed because a part is inactive; it opens again with it' : ''}</> : <>Part of <b className="text-ink">{venue.areas.find((x: any) => x.id === a.parent_area_id)?.name}</b></>}</p>}
+          {((a.part_ids ?? []).length > 0 || a.parent_area_id) && <p className="mb-1 text-xs text-muted">{(a.part_ids ?? []).length > 0 ? <>Made of <b className="text-ink">{(a.part_ids as string[]).map((id) => venue.areas.find((x: any) => x.id === id)?.name).join(' + ')}</b>{!a.is_active && a.closed_by_part ? ' · closed because a part is inactive; it opens again with it' : ''}{!gone && <><button type="button" className="ml-2 font-semibold text-[rgb(var(--brand-text))] underline" onClick={() => { saveLink.reset(); setEditLink({ big: a, parts: [...(a.part_ids ?? [])] }); }}>Edit link</button><button type="button" className="ml-2 font-semibold text-[rgb(var(--brand-text))] underline" onClick={() => { unlink.reset(); setUnlinkOf({ big: a, thenDelete: null }); }}>Remove link</button></>}</> : <>Part of <b className="text-ink">{venue.areas.find((x: any) => x.id === a.parent_area_id)?.name}</b></>}</p>}
           <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2"><h3 className="text-2xl font-bold">{a.name}</h3>{gone === 'pending' && <Badge status="pending">Delete waiting for approval</Badge>}{gone === 'deleted' && <Badge status="rejected">Deleted</Badge>}{!a.is_active && !gone && <Badge status="suspended">Inactive</Badge>}{a.approval_status === 'pending' && <Badge status="pending">Waiting for approval</Badge>}{a.approval_status === 'rejected' && <Badge status="rejected">Rejected</Badge>}</div>
-            <div className="flex flex-wrap gap-2"><Link to={`/owner/areas/${a.id}`} className="btn-ghost !py-1.5">Details</Link>{gone === 'pending' ? <Button variant="ghost" className="!py-1.5" loading={undoDelete.isPending && undoDelete.variables === a.id} onClick={() => undoDelete.mutate(a.id)}>Cancel delete request</Button> : gone ? null : <><Button variant="ghost" className="!py-1.5" onClick={() => setEdit(a)}>Edit</Button><Button variant="ghost" className="!py-1.5" loading={toggle.isPending && toggle.variables?.id === a.id} onClick={() => flip(a)}>{a.is_active ? 'Deactivate' : 'Activate'}</Button><Button variant="danger" className="!py-1.5" onClick={() => { setDelReason(''); remove.reset(); setConfirmDel(a); }}>Delete</Button></>}</div></div>
+            <div className="flex flex-wrap gap-2"><Link to={`/owner/areas/${a.id}`} className="btn-ghost !py-1.5">Details</Link>{gone === 'pending' ? <Button variant="ghost" className="!py-1.5" loading={undoDelete.isPending && undoDelete.variables === a.id} onClick={() => undoDelete.mutate(a.id)}>Cancel delete request</Button> : gone ? null : <><Button variant="ghost" className="!py-1.5" onClick={() => setEdit(a)}>Edit</Button><Button variant="ghost" className="!py-1.5" loading={toggle.isPending && toggle.variables?.id === a.id} onClick={() => flip(a)}>{a.is_active ? 'Deactivate' : 'Activate'}</Button><Button variant="danger" className="!py-1.5" onClick={() => askDelete(a)}>Delete</Button></>}</div></div>
           {gone === 'pending' && <p className="text-sm text-muted">You asked to delete this area. It is closed for booking while PlaynX reviews the request. Existing bookings are kept.</p>}
           {gone === 'deleted' && <p className="text-sm text-muted">Deleted{a.deleted_at ? ` on ${new Date(a.deleted_at).toLocaleDateString('en-IN')}` : ''}. It can't be booked; its booking history is kept.</p>}
           {!gone && a.deletion_note && <p role="alert" className="text-sm text-warn">PlaynX rejected your delete request: {a.deletion_note}</p>}
@@ -265,6 +282,7 @@ export function AreasTab({ venue }: { venue: any }) {
               <li><b>Closed for booking straight away.</b> Customers can't see or book it.</li>
               <li><b>PlaynX approves the deletion.</b> Until then you can cancel the request and it comes back as it was.</li>
               <li><b>Its bookings are kept.</b> The booking history stays in your records.</li>
+              {(confirmDel.part_ids ?? []).length > 0 && <li><b>Its links are removed.</b> When PlaynX approves, {(confirmDel.part_ids as string[]).map(nameOf).join(' and ')} stop being part of it and stay as playing areas of their own.</li>}
             </ul>
           </div>
           {delUpcomingQ.isLoading ? <p className="text-muted">Checking upcoming bookings…</p> : delUpcoming.length === 0 ? <p className="text-muted">There are no upcoming bookings in this playing area.</p> : (
@@ -275,6 +293,39 @@ export function AreasTab({ venue }: { venue: any }) {
           <div className="flex flex-wrap justify-end gap-2"><Button variant="ghost" onClick={() => setConfirmDel(null)}>Cancel</Button>
             <Button variant="danger" loading={remove.isPending} onClick={() => remove.mutate({ id: confirmDel.id, reason: delReason.trim() || undefined })}>Send delete request</Button></div>
         </div>)}
+      </Modal>
+      <Modal open={!!editLink} onClose={() => setEditLink(null)} title={editLink ? `Edit link · ${editLink.big.name}` : ''}>
+        {editLink && (() => { const parts = editLink.parts; const before: string[] = editLink.big.part_ids ?? [];
+          const added = parts.filter((x) => !before.includes(x)), removed = before.filter((x) => !parts.includes(x));
+          return (<div className="space-y-4 text-sm">
+            <p className="text-muted">Choose the playing areas that make up <b className="text-ink">{editLink.big.name}</b>. Tap to add or remove.</p>
+            <div role="group" aria-label="Parts of this playing area" className="flex flex-wrap gap-2">{linkChoices(editLink.big).map((x: any) => { const on = parts.includes(x.id); return (
+              <button type="button" key={x.id} aria-pressed={on} onClick={() => setEditLink({ ...editLink, parts: on ? parts.filter((i) => i !== x.id) : [...parts, x.id] })} className={`chip !px-3 !py-1.5 text-sm ${on ? '!border-brand bg-brand/15 text-ink' : ''}`}>{on ? '✓ ' : ''}{x.name}</button>); })}</div>
+            <p role="status" className={`text-xs ${parts.length < 2 ? 'font-semibold text-warn' : 'text-muted'}`}>{parts.length < 2 ? `Choose at least 2 playing areas (${parts.length} chosen). To unlink all of them, use Remove link.` : `${editLink.big.name} = ${parts.map(nameOf).join(' + ')}`}</p>
+            {(added.length > 0 || removed.length > 0) && <ul className="list-disc space-y-1 pl-5 text-xs text-muted">
+              {added.length > 0 && <li>Added: <b className="text-ink">{added.map(nameOf).join(', ')}</b>. A booking on it will close {editLink.big.name} at that time.</li>}
+              {removed.length > 0 && <li>Removed: <b className="text-ink">{removed.map(nameOf).join(', ')}</b>. It will be booked on its own.</li>}
+              <li>Bookings already made are not changed.</li></ul>}
+            <p className="text-xs text-muted">Areas already part of another big area are not listed.</p>
+            {saveLink.isError && <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-danger">{apiError(saveLink.error)}</p>}
+            <div className="flex flex-wrap justify-end gap-2"><Button variant="ghost" onClick={() => setEditLink(null)}>Cancel</Button>
+              <Button disabled={parts.length < 2 || (!added.length && !removed.length)} loading={saveLink.isPending} onClick={() => saveLink.mutate(editLink)}>Save</Button></div>
+          </div>); })()}
+      </Modal>
+      <Modal open={!!unlinkOf} onClose={() => setUnlinkOf(null)} title={unlinkOf ? (unlinkOf.thenDelete ? `Can't delete ${unlinkOf.thenDelete.name}` : `Remove the link on ${unlinkOf.big.name}?`) : ''}>
+        {unlinkOf && (unlinkOf.thenDelete ? (<div className="space-y-4 text-sm">
+          <p><b>{unlinkOf.thenDelete.name}</b> is part of <b>{unlinkOf.big.name}</b>, so it can't be deleted yet. Remove the link first, then delete it.</p>
+          <div className="flex justify-end"><Button onClick={() => setUnlinkOf(null)}>OK</Button></div>
+        </div>) : (<div className="space-y-4 text-sm">
+          <ul className="list-disc space-y-1 pl-5">
+            <li>The link is removed for <b>all its parts together</b>: {partsOf(unlinkOf.big).join(' and ')}.</li>
+            <li>{[unlinkOf.big.name, ...partsOf(unlinkOf.big)].join(', ')} will be <b>booked separately</b>: a booking on one no longer closes another.</li>
+            <li>Bookings already made are <b>not changed</b>.</li>
+          </ul>
+          {unlink.isError && <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-danger">{apiError(unlink.error)}</p>}
+          <div className="flex flex-wrap justify-end gap-2"><Button variant="ghost" onClick={() => setUnlinkOf(null)}>Cancel</Button>
+            <Button loading={unlink.isPending} onClick={() => unlink.mutate(unlinkOf.big)}>Remove link</Button></div>
+        </div>))}
       </Modal>
       <Modal open={!!confirmOff} onClose={() => setConfirmOff(null)} title={confirmOff ? `Deactivate ${confirmOff.name}?` : ''}>
         {confirmOff && (<div className="space-y-4 text-sm">
@@ -381,10 +432,10 @@ export function AreaModal({ venue, area, sports: allSports, onClose, onSaved }: 
               <span><b>Made of other playing areas</b><span className="block text-xs text-muted">For one big ground that can be split, for example with a net: Big Turf = Turf 1 + Turf 2. A booking on a part closes this area at that time, and a booking here closes all its parts.</span></span></label>
             {madeOf && <div role="group" aria-label="Parts of this playing area" className="flex flex-wrap gap-2 pl-7">{partChoices.map((x) => { const on = parts.includes(x.id); return <button type="button" key={x.id} aria-pressed={on} onClick={() => setParts(on ? parts.filter((i) => i !== x.id) : [...parts, x.id])} className={`chip !px-3 !py-1.5 text-sm ${on ? '!border-brand bg-brand/15 text-ink' : ''}`}>{on ? '✓ ' : ''}{x.name}</button>; })}</div>}
             {madeOf && <p role="status" className={`pl-7 text-xs ${parts.length < 2 ? 'font-semibold text-warn' : 'text-muted'}`}>{parts.length < 2 ? `Choose at least 2 playing areas (${parts.length} chosen).` : `Made of ${parts.map(nameOf).join(' + ')}.`}</p>}
-            {madeOf && <p className="pl-7 text-xs text-muted">Areas already part of another big area are not listed. The parts cannot be changed later.</p>}
+            {madeOf && <p className="pl-7 text-xs text-muted">Areas already part of another big area are not listed. You can change the parts later with Edit link on the area's card.</p>}
           </fieldset>
         )}
-        {area && (area.part_ids ?? []).length > 0 && <p className="rounded-xl border border-line p-3 text-xs">Made of <b>{(area.part_ids as string[]).map(nameOf).join(' + ')}</b>. The parts are chosen when a playing area is added and cannot be changed.</p>}
+        {area && (area.part_ids ?? []).length > 0 && <p className="rounded-xl border border-line p-3 text-xs">Made of <b>{(area.part_ids as string[]).map(nameOf).join(' + ')}</b>. To change the parts, use Edit link on the area's card.</p>}
         {area && area.parent_area_id && <p className="rounded-xl border border-line p-3 text-xs">Part of <b>{nameOf(area.parent_area_id)}</b>. A booking here closes {nameOf(area.parent_area_id)} at that time.</p>}
         {!area && <Input mandatory label="Default price (₹ per hour)" type="number" min={1} inputMode="decimal" value={defaultPrice} onChange={(e) => setDefaultPrice(e.target.value)} placeholder="For example 1000" hint="Every slot costs this unless you set a different price for a particular slot later in Pricing." />}
         <fieldset><legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted after:ml-1 after:font-bold after:text-danger after:content-['*']">Sports played here</legend>

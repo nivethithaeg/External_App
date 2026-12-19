@@ -17,7 +17,9 @@ interface Lock { lockId: string; expiresAt: string; startsAt: string; endsAt: st
 
 /** The customer's choices are kept for a few minutes while they log in or sign up, then restored when they come back to this venue. */
 const DRAFT_KEY = 'playnx_booking_draft';
-interface Draft { venueId: string; areaId: string; sportId: number; date: string; duration: number; startsAt: string; savedAt: number }
+/** a slot added to the booking list: several, on any dates and times, are booked and paid together */
+interface ListItem extends Slot { day: string }
+interface Draft { venueId: string; areaId: string; sportId: number; date: string; duration: number; startsAt: string; basket?: ListItem[]; savedAt: number }
 const readDraft = (venueId: string): Draft | null => {
   try { const d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? 'null') as Draft | null; if (!d || d.venueId !== venueId || Date.now() - d.savedAt > 30 * 60_000) return null; return d; } catch { return null; }
 };
@@ -44,7 +46,7 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
   // the slots picked: one, or several neighbouring free slots booked together (up to the area's longest booking)
   const [picked, setPicked] = useState<Slot[]>([]);
   const setSelected = (s: Slot | null) => setPicked(s ? [s] : []);
-  const selected = useMemo<Slot | null>(() => picked.length === 0 ? null : picked.length === 1 ? picked[0]
+  const chosen = useMemo<Slot | null>(() => picked.length === 0 ? null : picked.length === 1 ? picked[0]
     : { ...picked[0], endsAt: picked[picked.length - 1].endsAt, price: picked.some((x) => x.price == null) ? null : Math.round(picked.reduce((n, x) => n + (x.price ?? 0), 0) * 100) / 100 } as Slot, [picked]);
   const pick = (s: Slot) => setPicked((cur) => {
     if (!area || !cur.length) return [s];
@@ -54,9 +56,17 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
     if (s.endsAt === first.startsAt) return [s, ...cur];
     return [s];
   });
-  const bookMinutes = selected ? Math.round((new Date(selected.endsAt).getTime() - new Date(selected.startsAt).getTime()) / 60000) : 0;
+  const minutesOf = (s: { startsAt: string; endsAt: string }) => Math.round((Date.parse(s.endsAt) - Date.parse(s.startsAt)) / 60000);
+  // the booking list: slots added one by one, each on its own date and time, booked and paid together (2 to 14 games)
+  const MAX_GAMES = 14;
+  const [basket, setBasket] = useState<ListItem[]>(draft.current?.basket ?? []);
+  /** the slot to book on its own: the one picked now, or the only one in the list */
+  const selected: Slot | null = chosen ?? (basket.length === 1 ? basket[0] : null);
+  const bookMinutes = selected ? minutesOf(selected) : 0;
   /** fewer slots picked than the area's shortest booking: more neighbouring slots are needed before booking */
-  const tooShort = !!selected && !!area && bookMinutes < area.min_duration_minutes;
+  const tooShort = !!chosen && !!area && minutesOf(chosen) < area.min_duration_minutes;
+  /** the slot picked now overlaps one already in the list */
+  const clash = !!chosen && basket.some((b) => Date.parse(b.startsAt) < Date.parse(chosen.endsAt) && Date.parse(chosen.startsAt) < Date.parse(b.endsAt));
   const [coupon, setCoupon] = useState(() => { try { const c = sessionStorage.getItem('playnx_coupon') ?? ''; if (c) sessionStorage.removeItem('playnx_coupon'); return c; } catch { return ''; } }); /* a code picked on the Offers page */ const [couponInfo, setCouponInfo] = useState<{ code: string; discount: number } | null>(null);
   const [couponErr, setCouponErr] = useState('');
   const [lock, setLock] = useState<Lock | null>(null);
@@ -79,6 +89,15 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
   useVenueRealtime(venueId, () => { qc.invalidateQueries({ queryKey: ['slots', areaId] }); });
 
   useEffect(() => { setSelected(null); setCouponInfo(null); setError(''); }, [areaId, sportId, date, duration]);
+  const firstRender = useRef(true);
+  useEffect(() => { if (firstRender.current) { firstRender.current = false; return; } setBasket([]); }, [areaId, sportId]); // the list is for one playing area and sport
+  const canAdd = !!chosen && !tooShort && !clash && basket.length < MAX_GAMES;
+  /** puts the slot picked now in the list, so another date and slot can be picked */
+  const addToList = () => {
+    if (!canAdd || !chosen) return;
+    setBasket((cur) => [...cur, { ...chosen, day: date }].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)));
+    setPicked([]); setWeeks(1); setCouponInfo(null); setError('');
+  };
   useEffect(() => { // hold countdown
     if (!lock) return;
     const tick = () => { const s = Math.max(0, Math.round((new Date(lock.expiresAt).getTime() - Date.now()) / 1000)); setSecondsLeft(s); if (s === 0) { setLock(null); setError('Your hold expired. Please choose the slot again.'); } };
@@ -110,18 +129,24 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
     const slot = q.data?.slots.find((x) => new Date(x.startsAt).getTime() === at);
     return { startsAt: new Date(at).toISOString(), price: slot?.price ?? null, ok: !!slot && slot.available && slot.price != null, loading: q.isLoading };
   })] : [];
-  const seriesLoading = weekRows.some((w) => w.loading); const seriesBad = weekRows.filter((w) => !w.ok && !w.loading).length;
+  /** every game to book: the list, and the slot picked now unless it overlaps one in the list */
+  const dateRows = [...basket.map((b) => ({ ...b, now: false })), ...(chosen && !tooShort && !clash && basket.length ? [{ ...chosen, day: date, now: true }] : [])]
+    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)).map((b) => ({ ...b, ok: b.price != null, loading: false }));
+  const multiDate = dateRows.length > 1;
+  const multi = weeks > 1 || multiDate; // several games in one payment
+  const seriesRows = weeks > 1 ? weekRows : dateRows;
+  const seriesLoading = seriesRows.some((w) => w.loading); const seriesBad = seriesRows.filter((w) => !w.ok && !w.loading).length;
   const disc = (n: number) => Math.round((n - Math.round(n * discountPercent) / 100) * 100) / 100;
-  const seriesTotal = Math.round(weekRows.reduce((n, w) => n + (w.price != null ? disc(w.price) : 0), 0) * 100) / 100;
-  const grand = weeks > 1 ? seriesTotal : total;
+  const seriesTotal = Math.round(seriesRows.reduce((n, w) => n + (w.price != null ? disc(w.price) : 0), 0) * 100) / 100;
+  const grand = multi ? seriesTotal : total;
   // the venue takes only an advance online: pay that now, the rest at the venue after the game (single bookings)
-  const advanceNow = weeks === 1 && advancePercent && total > 0 ? Math.round(total * Number(advancePercent)) / 100 : null;
+  const advanceNow = !multi && advancePercent && total > 0 ? Math.round(total * Number(advancePercent)) / 100 : null;
   const payAtVenue = advanceNow != null ? Math.round((total - advanceNow) * 100) / 100 : 0;
   const dueNow = advanceNow ?? grand;
   const walletApply = useWallet ? Math.min(walletQ.data?.balance ?? 0, dueNow) : 0;
   const cardDue = Math.round((dueNow - walletApply) * 100) / 100;
   const requireLogin = () => {
-    try { if (selected) sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ venueId, areaId, sportId, date, duration, startsAt: selected.startsAt, savedAt: Date.now() } satisfies Draft)); } catch { /* the customer simply picks the slot again */ }
+    try { if (chosen || basket.length) sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ venueId, areaId, sportId, date, duration, startsAt: chosen?.startsAt ?? '', basket, savedAt: Date.now() } satisfies Draft)); } catch { /* the customer simply picks the slot again */ }
     nav('/login', { state: { from: loc.pathname + loc.search } });
   };
 
@@ -135,7 +160,7 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
   const releaseHold = async (id: string) => { try { await del(`/slots/lock/${id}`); } catch { /* hold will expire on its own */ } };
 
   const book = async () => {
-    if (!selected || !area) return;
+    if ((!selected && !multiDate) || !area) return;
     if (!user) return requireLogin();
     if (user.role !== 'customer') return setError('Please use a customer account to book.');
     setError('');
@@ -143,10 +168,12 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
     try {
       setBusy('lock');
       type Resp = { bookingId: string; total: number; walletUsed?: number; cardDue?: number; order: { id: string; amount: number; keyId: string } | null };
-      let b: Resp;
-      if (weeks > 1) { // every week is checked and held together by the server, with no separate hold step
+      let b!: Resp;
+      if (multiDate) { // every date is checked and held together by the server, with no separate hold step
+        b = await post<Resp>('/bookings/multi-date', { areaId: area.id, sportId, items: dateRows.map((r) => ({ startsAt: r.startsAt, durationMinutes: minutesOf(r) })), useWallet: useWallet || undefined });
+      } else if (weeks > 1 && selected) { // every week is checked and held together by the server, with no separate hold step
         b = await post<Resp>('/bookings/recurring', { areaId: area.id, sportId, startsAt: selected.startsAt, durationMinutes: bookMinutes, weeks, useWallet: useWallet || undefined });
-      } else {
+      } else if (selected) {
         held = await post<Lock>('/slots/lock', { areaId: area.id, sportId, startsAt: selected.startsAt, durationMinutes: bookMinutes });
         setLock(held);
         b = await post<Resp>('/bookings', { lockId: held.lockId, couponCode: couponInfo?.code, useWallet: useWallet || undefined });
@@ -159,7 +186,8 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
         await post(`/bookings/${b.bookingId}/verify-payment`, res);
       }
       if (b.order || (b.walletUsed ?? 0) > 0) celebratePayment(b.bookingId); // only now, after the server has confirmed the payment
-      toast(weeks > 1 ? `Booking confirmed for ${weeks} weeks! 🎉` : 'Booking confirmed! 🎉');
+      setBasket([]);
+      toast(multiDate ? `Booking confirmed for ${dateRows.length} slots! 🎉` : weeks > 1 ? `Booking confirmed for ${weeks} weeks! 🎉` : 'Booking confirmed! 🎉');
       qc.invalidateQueries({ queryKey: ['bookings'] }); qc.invalidateQueries({ queryKey: ['wallet'] });
       nav(`/bookings/${b.bookingId}`);
     } catch (e) {
@@ -174,7 +202,7 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
       if (held && code !== 'lock_expired') await releaseHold(held.lockId);
       setLock(null);
       const gone = (e as any)?.response?.data?.error?.details?.unavailable as string[] | undefined;
-      setError(code === 'slot_unavailable' ? 'Sorry, someone just took that slot. Please pick another.' : code === 'series_unavailable' && gone ? `${apiError(e)} Not available: ${gone.map((d) => fmtDate(d, timezone)).join(', ')}. Choose fewer weeks or another time.` : apiError(e));
+      setError(code === 'slot_unavailable' ? 'Sorry, someone just took that slot. Please pick another.' : code === 'series_unavailable' && gone ? `${apiError(e)} Not available: ${gone.map((d) => `${fmtDate(d, timezone)} ${fmtTime(d, timezone)}`).join(', ')}. ${multiDate ? 'Remove those slots from your list and pick others.' : 'Choose fewer weeks or another time.'}` : apiError(e));
       qc.invalidateQueries({ queryKey: ['slots', areaId] });
       setSelected(null);
     } finally { setBusy(''); }
@@ -235,50 +263,66 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
           <p className="mt-2 text-xs text-muted" role="status">{picked.length > 1 ? `${picked.length} slots picked · ${durationLabel(bookMinutes)}. ` : ''}{tooShort ? <b className="text-warn">Pick at least {durationLabel(area.min_duration_minutes)}: tap the free slots next to it. </b> : null}To book more than one slot, tap the free slots next to it.</p>)}
       </div>
 
-      {selected && (
+      {(selected || basket.length > 0) && (
         <div className="summary-in space-y-3 rounded-xl border border-line bg-surface2/50 p-4">
-          <div className="flex justify-between text-sm"><span className="text-muted">{fmtDate(selected.startsAt, timezone)}</span><span className="font-semibold">{fmtTime(selected.startsAt, timezone)} – {endTime(selected)}</span></div>
-          <div className="flex gap-2"><input className="field !py-2 uppercase" placeholder="Coupon code" aria-label="Coupon code" value={coupon} onChange={(e) => { setCoupon(e.target.value); setCouponInfo(null); setCouponErr(''); }} />
-            <Button variant="ghost" onClick={applyCoupon} loading={busy === 'coupon'} disabled={coupon.trim().length < 2}>Apply</Button></div>
-          {couponErr && <p role="alert" className="text-xs text-danger">{couponErr}</p>}
-          <dl className="space-y-1 text-sm">
+          {basket.length > 0 && (<div aria-label="Your booking list">
+            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Your booking list · {dateRows.length} {dateRows.length === 1 ? 'slot' : 'slots'}</p>
+            <ul className="divide-y divide-line rounded-lg border border-line text-sm">{dateRows.map((w) => (
+              <li key={w.startsAt} className={cx('flex items-center justify-between gap-2 px-3 py-1.5', w.now && 'bg-brand/5')}>
+                <span><b>{fmtDate(w.startsAt, timezone)}</b> · {fmtTime(w.startsAt, timezone)} – {endTime(w)}{w.now && <span className="ml-1 text-xs text-muted">(picked now)</span>}</span>
+                <span className="flex items-center gap-2"><b>{money(disc(w.price as number))}</b>
+                  {!w.now && <button type="button" aria-label={`Remove ${fmtDate(w.startsAt, timezone)} ${fmtTime(w.startsAt, timezone)}`} className="rounded px-1 text-muted hover:text-danger" onClick={() => setBasket((cur) => cur.filter((x) => x.startsAt !== w.startsAt))}>✕</button>}</span></li>))}</ul></div>)}
+          {chosen && basket.length === 0 && <div className="flex justify-between text-sm"><span className="text-muted">{fmtDate(chosen.startsAt, timezone)}</span><span className="font-semibold">{fmtTime(chosen.startsAt, timezone)} – {endTime(chosen)}</span></div>}
+          {clash && <p role="alert" className="text-xs text-danger">This slot overlaps one already in your list. Pick another time.</p>}
+          {chosen ? (<div className="flex flex-wrap items-center gap-2">
+            <Button variant="ghost" onClick={addToList} disabled={!canAdd}>+ Add to list &amp; pick another date</Button>
+            <span className="text-xs text-muted">{basket.length >= MAX_GAMES ? `Up to ${MAX_GAMES} slots in one booking.` : 'Playing on more days? Add this slot, then choose another date and time.'}</span></div>)
+            : <p className="text-xs text-muted">Pick a date and a slot above to add {basket.length ? 'another one' : 'one'} to your list.</p>}
+          {!multiDate && <div className="flex gap-2"><input className="field !py-2 uppercase" placeholder="Coupon code" aria-label="Coupon code" value={coupon} onChange={(e) => { setCoupon(e.target.value); setCouponInfo(null); setCouponErr(''); }} />
+            <Button variant="ghost" onClick={applyCoupon} loading={busy === 'coupon'} disabled={coupon.trim().length < 2}>Apply</Button></div>}
+          {!multiDate && couponErr && <p role="alert" className="text-xs text-danger">{couponErr}</p>}
+          {multiDate ? <dl className="space-y-1 text-sm">
+            <div className="flex justify-between"><dt className="text-muted">{dateRows.length} slots{discountPercent > 0 ? ` (venue discount ${discountPercent}% included)` : ''}</dt><dd>{money(seriesTotal)}</dd></div>
+            <div className="flex justify-between border-t border-line pt-2 text-lg font-bold"><dt>Total</dt><dd key={seriesTotal} className="price-tick font-display text-2xl text-[rgb(var(--brand-text))]">{money(seriesTotal)}</dd></div>
+          </dl> : <dl className="space-y-1 text-sm">
             <div className="flex justify-between"><dt className="text-muted">Subtotal</dt><dd>{money(subtotal)}</dd></div>
             {venueDiscount > 0 && <div className="flex justify-between text-ok"><dt>Venue discount ({discountPercent}% off)</dt><dd>−{money(venueDiscount)}</dd></div>}
             {couponInfo && <div className="flex justify-between text-ok"><dt>Discount ({couponInfo.code})</dt><dd>−{money(couponInfo.discount)}</dd></div>}
             <div className="flex justify-between border-t border-line pt-2 text-lg font-bold"><dt>Total</dt><dd key={total} className="price-tick font-display text-2xl text-[rgb(var(--brand-text))]">{money(total)}</dd></div>
-          </dl>
+          </dl>}
         </div>
       )}
       {lock && <p className={cx('rounded-xl bg-warn/10 px-3 py-2 text-center text-sm text-warn', secondsLeft <= 60 && 'hold-urgent')} role="timer">Slot held for you: {mm}:{ss}</p>}
       {error && <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
-      <Button className="w-full !py-3 text-base" disabled={!selected || tooShort || area?.instant_booking === false} loading={busy === 'lock' || busy === 'pay'} onClick={() => (user ? setSummary(true) : book())}>
-        {!user ? 'Log in to book' : busy === 'pay' ? 'Complete payment…' : total === 0 && selected ? 'Review free booking' : `Review & pay ${selected ? money(advanceNow ?? total) : ''}`}
+      <Button className="w-full !py-3 text-base" disabled={(!selected && !multiDate) || tooShort || clash || area?.instant_booking === false || (multiDate && (seriesLoading || seriesBad > 0))} loading={busy === 'lock' || busy === 'pay'} onClick={() => (user ? setSummary(true) : book())}>
+        {!user ? 'Log in to book' : busy === 'pay' ? 'Complete payment…' : dueNow === 0 && (selected || multiDate) ? 'Review free booking' : `Review & pay ${selected || multiDate ? money(dueNow) : ''}${multiDate ? ` · ${dateRows.length} slots` : ''}`}
       </Button>
-      <Modal open={summary && !!selected && !!area} onClose={() => setSummary(false)} title="Confirm your booking">
-        {selected && area && (<div className="space-y-4">
+      <Modal open={summary && (!!selected || multiDate) && !!area} onClose={() => setSummary(false)} title="Confirm your booking">
+        {(selected || multiDate) && area && (<div className="space-y-4">
           <div className="rounded-xl border border-line bg-surface2/50 p-4 text-sm">
             <p className="font-display text-2xl font-bold">{venueName}</p>
             <p className="text-muted">{area.name}{sportName ? ` · ${sportName}` : ''}</p>
-            <p className="mt-2 font-semibold">{fmtDate(selected.startsAt, timezone)}</p>
-            <p>{fmtTime(selected.startsAt, timezone)} – {endTime(selected)} <span className="text-muted">· {durationLabel(bookMinutes)}</span></p></div>
+            {multiDate || !selected ? <p className="mt-2 font-semibold">{dateRows.length} slots on your list</p> : (<>
+              <p className="mt-2 font-semibold">{fmtDate(selected.startsAt, timezone)}</p>
+              <p>{fmtTime(selected.startsAt, timezone)} – {endTime(selected)} <span className="text-muted">· {durationLabel(bookMinutes)}</span></p></>)}</div>
 
           <fieldset className="space-y-3 rounded-xl border border-line p-3 text-sm"><legend className="px-1 text-xs font-semibold uppercase tracking-wide text-muted">Options</legend>
-            <label className="flex items-center justify-between gap-3"><span><b>Repeat weekly</b><span className="block text-xs text-muted">Same slot every week, paid in one go. Each week can be cancelled on its own.</span></span>
-              <select aria-label="Repeat weekly" className="field !w-auto" value={weeks} onChange={(e) => setWeeks(+e.target.value)}><option value={1}>Just this once</option>{[2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{n} weeks</option>)}</select></label>
+            {multiDate ? <p className="text-xs text-muted">Booking every slot on your list. To repeat one slot every week instead, keep just one slot in the list.</p> : <label className="flex items-center justify-between gap-3"><span><b>Repeat weekly</b><span className="block text-xs text-muted">Same slot every week, paid in one go. Each week can be cancelled on its own.</span></span>
+              <select aria-label="Repeat weekly" className="field !w-auto" value={weeks} onChange={(e) => setWeeks(+e.target.value)}><option value={1}>Just this once</option>{[2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{n} weeks</option>)}</select></label>}
             {(walletQ.data?.balance ?? 0) > 0 && <label className="flex items-center justify-between gap-3"><span><b>Use my wallet balance</b><span className="block text-xs text-muted">{money(walletQ.data!.balance)} available. The card pays only what is left.</span></span>
               <input type="checkbox" aria-label="Use my wallet balance" className="h-5 w-5 accent-[rgb(var(--brand))]" checked={useWallet} onChange={(e) => setUseWallet(e.target.checked)} /></label>}
           </fieldset>
 
-          {weeks > 1 && (<div aria-label="Weekly dates"><p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Your {weeks} games</p>
-            <ul className="divide-y divide-line rounded-xl border border-line text-sm">{weekRows.map((w, i) => (
-              <li key={w.startsAt} className="flex items-center justify-between gap-3 px-3 py-2"><span>{i + 1}. {fmtDate(w.startsAt, timezone)}</span>
+          {multi && (<div aria-label={multiDate ? 'Your dates' : 'Weekly dates'}><p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Your {seriesRows.length} games</p>
+            <ul className="divide-y divide-line rounded-xl border border-line text-sm">{seriesRows.map((w, i) => (
+              <li key={w.startsAt} className="flex items-center justify-between gap-3 px-3 py-2"><span>{i + 1}. {fmtDate(w.startsAt, timezone)}{'endsAt' in w && <span className="text-muted"> · {fmtTime(w.startsAt, timezone)} – {endTime(w as unknown as Slot)}</span>}</span>
                 {w.loading ? <span className="text-muted">Checking…</span> : w.ok ? <b>{money(disc(w.price as number))}</b> : <span className="font-semibold text-danger">Not available</span>}</li>))}</ul>
-            {seriesBad > 0 && <p role="alert" className="mt-2 rounded-xl bg-danger/10 p-2 text-xs text-danger">{seriesBad === 1 ? 'One date is' : `${seriesBad} dates are`} not available. Choose fewer weeks or another time, because a weekly booking needs every date.</p>}
-            {couponInfo && <p className="mt-2 text-xs text-muted">Coupons are for single bookings and are not used on a weekly booking.</p>}</div>)}
+            {seriesBad > 0 && <p role="alert" className="mt-2 rounded-xl bg-danger/10 p-2 text-xs text-danger">{seriesBad === 1 ? 'One date is' : `${seriesBad} dates are`} not available. {multiDate ? 'Remove those slots from your list.' : 'Choose fewer weeks or another time, because a weekly booking needs every date.'}</p>}
+            {couponInfo && <p className="mt-2 text-xs text-muted">Coupons are for single bookings and are not used when booking several games.</p>}</div>)}
 
 
           <dl className="space-y-1 text-sm" aria-label="Price breakdown">
-            {weeks > 1 ? <div className="flex justify-between"><dt className="text-muted">{weeks} weeks{venueDiscount > 0 ? ` (venue discount ${discountPercent}% included)` : ''}</dt><dd>{money(seriesTotal)}</dd></div> : (<>
+            {multi ? <div className="flex justify-between"><dt className="text-muted">{multiDate ? `${dateRows.length} slots` : `${weeks} weeks`}{venueDiscount > 0 ? ` (venue discount ${discountPercent}% included)` : ''}</dt><dd>{money(seriesTotal)}</dd></div> : (<>
               <div className="flex justify-between"><dt className="text-muted">Price</dt><dd>{money(subtotal)}</dd></div>
               {venueDiscount > 0 && <div className="flex justify-between text-ok"><dt>Venue discount ({discountPercent}% off)</dt><dd>−{money(venueDiscount)}</dd></div>}
               {couponInfo && <div className="flex justify-between text-ok"><dt>Coupon ({couponInfo.code})</dt><dd>−{money(couponInfo.discount)}</dd></div>}</>)}
@@ -290,7 +334,7 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
             <div className="flex justify-between border-t border-line pt-2 text-lg font-bold"><dt>{advanceNow != null ? 'Pay now' : 'Total to pay'}</dt><dd className="font-display text-2xl text-[rgb(var(--brand-text))]">{money(cardDue)}</dd></div></dl>
           <p className="text-xs text-muted">The slot is held for you while you pay. Free cancellation up to the venue's cancellation window; payments are secured by Razorpay.</p>
           <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setSummary(false)}>Back</Button>
-            <Button disabled={weeks > 1 && (seriesLoading || seriesBad > 0)} onClick={() => { setSummary(false); book(); }}>{cardDue === 0 ? 'Confirm booking' : `Confirm and pay ${money(cardDue)}`}</Button></div>
+            <Button disabled={multi && (seriesLoading || seriesBad > 0)} onClick={() => { setSummary(false); book(); }}>{cardDue === 0 ? 'Confirm booking' : `Confirm and pay ${money(cardDue)}`}</Button></div>
         </div>)}
       </Modal>
       <p className="text-center text-xs text-muted">Free cancellation up to the venue's cancellation window. Payments secured by Razorpay.</p>

@@ -166,7 +166,7 @@ export function BookingDetailPage() {
                   <div className="flex justify-between text-xs text-muted"><span>Payment</span><span>{b.payment_status ? titleCase(b.payment_status) : 'Not required'}</span></div></div>
                 <div className="flex flex-wrap gap-2 pt-1">
                   {b.status === 'pending' && <Button onClick={() => resume.mutate()} loading={resume.isPending}>Complete payment</Button>}
-                  {b.series_id && <span className="chip">🔁 Weekly game {Number(b.series_index) + 1} of {b.series_count}</span>}
+                  {b.series_id && <span className="chip">{b.series_kind === 'dates' ? '📅 Game' : '🔁 Weekly game'} {Number(b.series_index) + 1} of {b.series_count}</span>}
                   {(b.reschedule_count ?? 0) > 0 && <span className="chip">↻ Rescheduled</span>}
                   {canMove && <Button variant="ghost" onClick={() => setMoveOpen(true)}>Reschedule</Button>}
                   {upcoming && <Button variant="danger" onClick={() => setCancelOpen(true)}>Cancel booking</Button>}

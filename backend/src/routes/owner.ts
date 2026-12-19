@@ -11,6 +11,7 @@ import { cancelBooking } from '../lib/bookings.js';
 import { normalizePhone, INDIAN_MOBILE, INDIAN_MOBILE_MESSAGE } from '../lib/phone.js';
 import { loadAreaContext, quote } from '../lib/slots.js';
 import { BOOKING_SELECT } from './bookings.js';
+import { customerLedger } from '../lib/customerLedger.js';
 import { maskUrl, sendStoredFile } from '../lib/private-file.js';
 import { BANK_COLUMNS, FIELD_LABEL, SENSITIVE_FIELDS, publicOwnerProfile } from '../lib/ownerProfile.js';
 import crypto from 'node:crypto';
@@ -680,6 +681,10 @@ export function ownerRoutes(ctx: Ctx) {
     const b = parse(z.object({ reason: z.string().trim().max(300).optional() }).default({}), req.body ?? {});
     if (a.deletion_status === 'pending') throw conflict('This playing area is already waiting for deletion approval.', 'deletion_pending');
     if (a.deletion_status === 'deleted') throw conflict('This playing area is already deleted.', 'deleted');
+    if (a.parent_area_id) { // a part of a big area: the link is removed by hand first, so the big area is never left with a part missing by accident
+      const big = (await ctx.db.query('SELECT name FROM playing_areas WHERE id=$1', [a.parent_area_id])).rows[0];
+      throw conflict(`"${a.name}" is part of "${big?.name ?? 'a big area'}". Remove the link on "${big?.name ?? 'the big area'}" first, then delete it.`, 'part_linked');
+    }
     const upcoming = (await ctx.db.query(`SELECT count(*)::int AS n FROM bookings WHERE area_id=$1 AND status IN ('pending','confirmed') AND lower(during) > now()`, [a.id])).rows[0].n;
     await ctx.db.query(`UPDATE playing_areas SET deletion_status='pending', deletion_requested_at=now(), deletion_reason=$2, deletion_note=NULL, active_before_delete=is_active, is_active=false WHERE id=$1`, [a.id, b.reason ?? null]);
     await audit(ctx.db, req, 'area.deletion_requested', 'area', a.id, { upcoming });
@@ -687,6 +692,69 @@ export function ownerRoutes(ctx: Ctx) {
     await ctx.notifier.notifyAdmins('venues', { title: 'Playing area deletion requested', type: 'admin_area_deletion', email: true, data: { link: '/admin/area-approvals?view=deletions' },
       body: `${req.user!.fullName} asked to delete "${a.name}" at "${v?.name ?? ''}".${upcoming ? ` It has ${upcoming} upcoming booking${upcoming === 1 ? '' : 's'}.` : ''}${b.reason ? ` Reason: ${b.reason}` : ''}` });
     res.status(202).json({ deletionStatus: 'pending', upcomingBookings: upcoming });
+  });
+  /**
+   * Remove a big area's link (Big Turf = Turf 1 + Turf 2): all its parts at once, never one part alone. From now on every one of them is
+   * booked on its own and a booking on one no longer closes another. Bookings already made stay. A big area that was closed only because
+   * a part was closed opens again.
+   */
+  r.post('/areas/:id/unlink', async (req, res) => {
+    const a = await ownArea(parse(z.uuid(), req.params.id), uid(req));
+    unlocked({ status: a.venue_status });
+    if (a.parent_area_id) {
+      const big = (await ctx.db.query('SELECT name FROM playing_areas WHERE id=$1', [a.parent_area_id])).rows[0];
+      throw conflict(`"${a.name}" is part of "${big?.name ?? 'a big area'}". Remove the link on "${big?.name ?? 'the big area'}": it unlinks all its parts together.`, 'unlink_on_big');
+    }
+    const parts = await ctx.db.tx(async (q) => {
+      await q.query('SELECT id FROM playing_areas WHERE id=$1 FOR UPDATE', [a.id]);
+      const parts = (await q.query('UPDATE playing_areas SET parent_area_id=NULL WHERE parent_area_id=$1 RETURNING id, name', [a.id])).rows;
+      if (parts.length) await q.query(`UPDATE playing_areas SET is_active=true, closed_by_part=false WHERE id=$1 AND closed_by_part AND deletion_status IS NULL`, [a.id]);
+      return parts;
+    });
+    if (!parts.length) throw conflict(`"${a.name}" is not linked to other playing areas.`, 'not_linked');
+    await audit(ctx.db, req, 'area.unlinked', 'area', a.id, { parts: parts.map((p: any) => p.id) });
+    ctx.realtime.toVenue(a.venue_id, 'slots:changed', { areaId: a.id });
+    res.json({ id: a.id, unlinked: parts.map((p: any) => p.name) });
+  });
+  /**
+   * Change the parts of a big area (a wrong area was chosen, one more is added, or one is taken out): 2 or more parts, from the areas of this
+   * venue that are free to be parts. A part taken out is booked on its own from then on. A part added must not already have a game at the
+   * same time as one on the big area (that would be the same ground booked twice). The big area is closed while any of its parts is closed.
+   */
+  r.put('/areas/:id/parts', async (req, res) => {
+    const a = await ownArea(parse(z.uuid(), req.params.id), uid(req));
+    unlocked({ status: a.venue_status });
+    if (a.deletion_status) throw conflict('This playing area is waiting for deletion or deleted, so its link cannot be changed.', 'area_deleting');
+    if (a.parent_area_id) throw conflict(`"${a.name}" is a part of another area. Edit the link on that big area.`, 'edit_on_big');
+    const b = parse(z.object({ partIds: z.array(z.uuid()).max(10).refine((x) => new Set(x).size >= 2, 'A big area needs 2 or more different parts') }), req.body);
+    const want = [...new Set(b.partIds)];
+    if (want.includes(a.id)) throw badRequest('A playing area cannot be a part of itself.', 'bad_parts');
+    const out = await ctx.db.tx(async (q) => {
+      await q.query('SELECT id FROM playing_areas WHERE id=$1 FOR UPDATE', [a.id]);
+      const now = (await q.query('SELECT id FROM playing_areas WHERE parent_area_id=$1', [a.id])).rows.map((r: any) => r.id as string);
+      const added = want.filter((x) => !now.includes(x)), removed = now.filter((x) => !want.includes(x));
+      if (!added.length && !removed.length) return { added, removed };
+      if (added.length) await checkParts(q, a.venue_id, added, true);
+      // the same ground must not already be booked twice: a game on an added part at the time of a game on the big area
+      const clash = (await q.query(
+        `SELECT p.name, lower(x.during) AS at FROM bookings x JOIN playing_areas p ON p.id=x.area_id
+          WHERE x.area_id = ANY($2::uuid[]) AND x.status IN ('pending','confirmed','completed','blocked') AND upper(x.during) > now()
+            AND EXISTS (SELECT 1 FROM bookings y WHERE y.area_id=$1 AND y.status IN ('pending','confirmed','completed','blocked') AND y.during && x.during)
+          ORDER BY lower(x.during) LIMIT 1`, [a.id, added])).rows[0];
+      if (clash) throw conflict(`"${clash.name}" has a booking at the same time as one on "${a.name}" (${new Date(clash.at).toLocaleString('en-IN', { timeZone: a.timezone ?? 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}), so it can't be added. Cancel or move one of them first.`, 'part_booked');
+      if (removed.length) await q.query('UPDATE playing_areas SET parent_area_id=NULL WHERE id = ANY($1::uuid[])', [removed]);
+      if (added.length) await q.query('UPDATE playing_areas SET parent_area_id=$1 WHERE id = ANY($2::uuid[])', [a.id, added]);
+      // closed while a part is closed; opened again when a part that closed it is no longer closed or no longer a part
+      if ((await q.query('SELECT 1 FROM playing_areas WHERE parent_area_id=$1 AND NOT is_active', [a.id])).rows[0]) await q.query('UPDATE playing_areas SET is_active=false, closed_by_part=true WHERE id=$1 AND is_active', [a.id]);
+      else await q.query('UPDATE playing_areas SET is_active=true, closed_by_part=false WHERE id=$1 AND closed_by_part', [a.id]);
+      return { added, removed };
+    });
+    if (out.added.length || out.removed.length) {
+      await audit(ctx.db, req, 'area.parts_changed', 'area', a.id, out);
+      ctx.realtime.toVenue(a.venue_id, 'slots:changed', { areaId: a.id });
+    }
+    const area = (await ctx.db.query(`SELECT a.*, (SELECT COALESCE(json_agg(c.id ORDER BY c.name), '[]') FROM playing_areas c WHERE c.parent_area_id=a.id) AS part_ids FROM playing_areas a WHERE a.id=$1`, [a.id])).rows[0];
+    res.json({ area, ...out });
   });
   /** take back a deletion request that an admin has not decided yet */
   r.post('/areas/:id/cancel-deletion', async (req, res) => {
@@ -905,15 +973,15 @@ export function ownerRoutes(ctx: Ctx) {
         `SELECT b.id, b.reference, b.status, b.total::float8 AS total, lower(b.during) AS starts_at, upper(b.during) AS ends_at, v.name AS venue, a.name AS area, b.payment_method, b.source, b.cancel_reason, sp.name AS sport,
               COALESCE(b.amount_paid, CASE WHEN b.status IN ('confirmed','completed') THEN b.total ELSE 0 END)::float8 AS paid
            FROM bookings b JOIN venues v ON v.id = b.venue_id JOIN playing_areas a ON a.id = b.area_id LEFT JOIN sports sp ON sp.id = b.sport_id
-          WHERE v.owner_id = $1 AND b.block_kind IS NULL AND (b.walkin_phone = $2 OR b.opponent_phone = $2) ORDER BY lower(b.during) DESC LIMIT 200`, [id, m.mobile])).rows;
-      return void res.json({ bookings: mine });
+          WHERE v.owner_id = $1 AND b.block_kind IS NULL AND (b.walkin_phone = $2 OR b.opponent_phone = $2) ORDER BY lower(b.during) DESC LIMIT 500`, [id, m.mobile])).rows;
+      return void res.json({ bookings: mine.slice(0, 200), ledger: await customerLedger(ctx.db, mine.map((b: any) => b.id)) });
     }
     const { rows } = await ctx.db.query(
       `SELECT b.id, b.reference, b.status, b.total::float8 AS total, lower(b.during) AS starts_at, upper(b.during) AS ends_at, v.name AS venue, a.name AS area, b.payment_method, b.source, b.cancel_reason, sp.name AS sport,
               COALESCE(b.amount_paid, CASE WHEN b.status IN ('confirmed','completed') THEN b.total ELSE 0 END)::float8 AS paid
          FROM bookings b JOIN venues v ON v.id = b.venue_id JOIN playing_areas a ON a.id = b.area_id LEFT JOIN sports sp ON sp.id = b.sport_id
-        WHERE v.owner_id = $1 AND (b.block_kind IS NULL OR b.event_kind IS NOT NULL) AND ${CUSTOMER_KEY} = $2 ORDER BY lower(b.during) DESC LIMIT 200`, [id, key]);
-    res.json({ bookings: rows });
+        WHERE v.owner_id = $1 AND (b.block_kind IS NULL OR b.event_kind IS NOT NULL) AND ${CUSTOMER_KEY} = $2 ORDER BY lower(b.during) DESC LIMIT 500`, [id, key]);
+    res.json({ bookings: rows.slice(0, 200), ledger: await customerLedger(ctx.db, rows.map((b: any) => b.id)) }); // the ledger: what was charged, paid and given back, in time order
   });
 
   r.get('/bookings', async (req, res) => {

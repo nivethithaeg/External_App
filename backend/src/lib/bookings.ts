@@ -172,34 +172,44 @@ export async function refundSplitPayments(ctx: Ctx, bookingId: string, reason: s
  * together: if any single week is not available nothing is booked and the customer is told which dates clash. Each week is its own booking.
  * Coupons are not used on a series. The venue's own discount and any special-date prices apply to each week as they would to a single booking.
  */
-export async function createSeries(ctx: Ctx, user: AuthUser, input: { areaId: string; sportId: number; startsAt: string; durationMinutes: number; weeks: number; useWallet?: boolean }) {
+/**
+ * Several games paid in one go, each its own booking: the same slot every week (weeks), or slots the customer picked one by one (items),
+ * each with its own date, time and length. Every game is checked and held together: if any one is taken, nothing is booked.
+ */
+export async function createSeries(ctx: Ctx, user: AuthUser, input: { areaId: string; sportId: number; useWallet?: boolean } & ({ startsAt: string; durationMinutes: number; weeks: number } | { items: { startsAt: string; durationMinutes: number }[] })) {
+  const kind = 'items' in input ? 'dates' as const : 'weekly' as const;
   const now = ctx.now();
   const lockMinutes = await getSetting<number>(ctx.db, 'slot_lock_minutes', 10);
   const created = await ctx.db.tx(async (q) => {
     const ac = await loadAreaContext(q, input.areaId, input.sportId);
     const maxDays = advanceDaysOf(ac.area);
-    const weeksStart = Array.from({ length: input.weeks }, (_, i) => new Date(new Date(input.startsAt).getTime() + i * 7 * 86400000).toISOString());
+    const games = ('items' in input
+      ? input.items.map((x) => ({ at: Date.parse(x.startsAt), minutes: x.durationMinutes }))
+      : Array.from({ length: input.weeks }, (_, i) => ({ at: Date.parse(input.startsAt) + i * 7 * 86400000, minutes: input.durationMinutes }))).sort((a, b) => a.at - b.at);
+    if (games.length < 2) throw badRequest('Pick at least two slots', 'too_few_dates');
+    for (let i = 1; i < games.length; i++) if (games[i].at < games[i - 1].at + games[i - 1].minutes * 60000) throw badRequest('Two of the slots you picked overlap. Remove one of them.', 'dates_overlap');
     const rate = Number((await q.query('SELECT commission_override FROM owner_profiles WHERE user_id=$1', [ac.venue.owner_id])).rows[0]?.commission_override ?? (await getSetting<number>(q, 'commission_percent', 10)));
     await q.query('DELETE FROM slot_locks WHERE expires_at <= $1', [now.toISOString()]);
     await q.query('DELETE FROM slot_locks WHERE user_id = $1', [user.id]);
     const plan: { qt: Awaited<ReturnType<typeof quote>>; clash: boolean }[] = [];
-    for (const iso of weeksStart) {
-      const qt = await quote(q, ac, input.sportId, iso, input.durationMinutes); // throws a clear error for a closed day, off-grid time, or unpriced slot
+    for (const g of games) {
+      const qt = await quote(q, ac, input.sportId, new Date(g.at).toISOString(), g.minutes); // throws a clear error for a closed day, off-grid time, or unpriced slot
       if (qt.startsAt.getTime() <= now.getTime()) throw badRequest('That time has already passed', 'past');
-      if (qt.startsAt.getTime() - now.getTime() > maxDays * 86400000) throw badRequest(`Bookings open up to ${maxDays} days in advance. Choose fewer weeks.`, 'too_far');
+      if (qt.startsAt.getTime() - now.getTime() > maxDays * 86400000) throw badRequest(`Bookings open up to ${maxDays} days in advance. ${kind === 'weekly' ? 'Choose fewer weeks.' : 'Remove the later dates.'}`, 'too_far');
       const range = [qt.startsAt.toISOString(), qt.endsAt.toISOString()];
       const taken = await q.query(`SELECT 1 FROM bookings WHERE area_id=$1 AND status IN ('pending','confirmed','completed','blocked') AND during && tstzrange($2::timestamptz,$3::timestamptz,'[)') LIMIT 1`, [input.areaId, ...range]);
       const held = await q.query(`SELECT 1 FROM slot_locks WHERE area_id=$1 AND expires_at > $4::timestamptz AND during && tstzrange($2::timestamptz,$3::timestamptz,'[)') LIMIT 1`, [input.areaId, ...range, now.toISOString()]);
       plan.push({ qt, clash: !!(taken.rows[0] || held.rows[0]) });
     }
     const clashes = plan.filter((p) => p.clash).map((p) => p.qt.startsAt.toISOString());
-    if (clashes.length) throw new HttpError(409, `${clashes.length === 1 ? 'One week is' : `${clashes.length} weeks are`} not available, so nothing was booked.`, 'series_unavailable', { unavailable: clashes });
+    const unit = kind === 'weekly' ? ['One week is', 'weeks are'] : ['One date is', 'dates are'];
+    if (clashes.length) throw new HttpError(409, `${clashes.length === 1 ? unit[0] : `${clashes.length} ${unit[1]}`} not available, so nothing was booked.`, 'series_unavailable', { unavailable: clashes });
 
     const totals = plan.map((p) => { const venueDiscount = round2((p.qt.price * (ac.venue.discount_percent ?? 0)) / 100); return { subtotal: p.qt.price, venueDiscount, total: round2(p.qt.price - venueDiscount) }; });
     const grand = round2(totals.reduce((n, t) => n + t.total, 0));
     let walletLeft = input.useWallet ? round2(Math.min(await walletBalance(q, user.id, now), grand)) : 0;
     const walletUse = walletLeft; const cardDue = round2(grand - walletUse); const free = cardDue === 0;
-    const series = (await q.query('INSERT INTO booking_series (customer_id, weeks) VALUES ($1,$2) RETURNING id', [user.id, input.weeks])).rows[0].id as string;
+    const series = (await q.query('INSERT INTO booking_series (customer_id, weeks, kind) VALUES ($1,$2,$3) RETURNING id', [user.id, games.length, kind])).rows[0].id as string;
     const expires = new Date(now.getTime() + lockMinutes * 60000);
     const bookings: { id: string; reference: string; startsAt: string; total: number }[] = []; let anchor: string | null = null;
     for (let i = 0; i < plan.length; i++) {
@@ -236,15 +246,19 @@ export async function createSeries(ctx: Ctx, user: AuthUser, input: { areaId: st
 /** One message for the whole series instead of one per week. */
 async function afterSeriesConfirmed(ctx: Ctx, seriesId: string) {
   const { rows } = await ctx.db.query(
-    `SELECT b.id, b.reference, b.total::float8 AS total, b.customer_id, lower(b.during) AS s, v.id AS venue_id, v.name AS venue_name, v.owner_id, v.timezone, a.name AS area_name, a.id AS area_id
-       FROM bookings b JOIN venues v ON v.id=b.venue_id JOIN playing_areas a ON a.id=b.area_id WHERE b.series_id=$1 ORDER BY b.series_index`, [seriesId]);
+    `SELECT b.id, b.reference, b.total::float8 AS total, b.customer_id, lower(b.during) AS s, v.id AS venue_id, v.name AS venue_name, v.owner_id, v.timezone, a.name AS area_name, a.id AS area_id, bs.kind
+       FROM bookings b JOIN venues v ON v.id=b.venue_id JOIN playing_areas a ON a.id=b.area_id JOIN booking_series bs ON bs.id=b.series_id WHERE b.series_id=$1 ORDER BY b.series_index`, [seriesId]);
   if (!rows.length) return;
   const first = rows[0]; const sum = round2(rows.reduce((n: number, r: any) => n + r.total, 0));
   ctx.realtime.toVenue(first.venue_id, 'slots:changed', { areaId: first.area_id });
-  await ctx.notifier.notify(first.customer_id, { title: 'Weekly booking confirmed', type: 'booking_confirmed', email: true,
-    body: `${first.venue_name} (${first.area_name}): ${rows.length} weekly games from ${fmt(new Date(first.s), first.timezone)}. First reference ${first.reference}.`, data: { bookingId: first.id } });
-  await ctx.notifier.notify(first.owner_id, { title: 'New weekly booking', type: 'owner_new_booking', email: true,
-    body: `${first.area_name} booked for ${rows.length} weeks from ${fmt(new Date(first.s), first.timezone)} (${inr(sum)} in all). First ref ${first.reference}.`, data: { bookingId: first.id } });
+  const weekly = first.kind !== 'dates';
+  const when = rows.map((r: any) => fmt(new Date(r.s), first.timezone)).join('; ');
+  await ctx.notifier.notify(first.customer_id, { title: weekly ? 'Weekly booking confirmed' : 'Multi-date booking confirmed', type: 'booking_confirmed', email: true,
+    body: weekly ? `${first.venue_name} (${first.area_name}): ${rows.length} weekly games from ${fmt(new Date(first.s), first.timezone)}. First reference ${first.reference}.`
+      : `${first.venue_name} (${first.area_name}): ${rows.length} games on ${when}. First reference ${first.reference}.`, data: { bookingId: first.id } });
+  await ctx.notifier.notify(first.owner_id, { title: weekly ? 'New weekly booking' : 'New multi-date booking', type: 'owner_new_booking', email: true,
+    body: weekly ? `${first.area_name} booked for ${rows.length} weeks from ${fmt(new Date(first.s), first.timezone)} (${inr(sum)} in all). First ref ${first.reference}.`
+      : `${first.area_name} booked on ${rows.length} dates: ${when} (${inr(sum)} in all). First ref ${first.reference}.`, data: { bookingId: first.id } });
 }
 
 async function releaseCoupon(q: Queryable, bookingId: string) {
@@ -429,7 +443,7 @@ export async function cancelSeriesFrom(ctx: Ctx, user: AuthUser, bookingId: stri
   const b = (await ctx.db.query('SELECT series_id, series_index, customer_id FROM bookings WHERE id=$1', [bookingId])).rows[0];
   if (!b) throw notFound('Booking not found');
   if (b.customer_id !== user.id) throw forbidden();
-  if (!b.series_id) throw conflict('This booking is not part of a weekly series', 'not_in_series');
+  if (!b.series_id) throw conflict('This booking is not part of a series', 'not_in_series');
   const ids = (await ctx.db.query(`SELECT id FROM bookings WHERE series_id=$1 AND series_index >= $2 AND status='confirmed' AND lower(during) > $3::timestamptz ORDER BY series_index`, [b.series_id, b.series_index, ctx.now().toISOString()])).rows.map((r: any) => r.id as string);
   let refund = 0, toWallet = 0;
   for (const id of ids) { const r = await cancelBooking(ctx, user, id, reason, opts); refund = round2(refund + (r.refundAmount ?? 0)); toWallet = round2(toWallet + (r.toWallet ?? 0)); }

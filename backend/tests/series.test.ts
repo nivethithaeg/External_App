@@ -75,6 +75,44 @@ describe('weekly series', () => {
   });
 });
 
+const multiAt = (c: any, games: [number, string, number?][]) => request(env.app).post('/api/bookings/multi-date').set(c.auth).send({ areaId: fx.area.id, sportId: fx.football.id, items: games.map(([d, t, m]) => ({ startsAt: ist(dateIn(d), t), durationMinutes: m ?? 60 })) });
+const multi = (c: any, days: number[], hhmm: string) => multiAt(c, days.map((d) => [d, hhmm] as [number, string]));
+
+describe('multi-date bookings', () => {
+  it('books the same time on the dates picked, in date order, in one payment', async () => {
+    const c = await registerUser(env, 'customer');
+    const r = (await multi(c, [9, 3, 4], '16:00').expect(201)).body;
+    expect(r).toMatchObject({ total: 2400, cardDue: 2400 }); expect(r.order.amount).toBe(2400);
+    expect(r.bookings.map((b: any) => b.startsAt)).toEqual([3, 4, 9].map((d) => new Date(ist(dateIn(d), '16:00')).toISOString()));
+    await pay(env, c, r.bookingId, r.order.id);
+    expect((await rows(r.seriesId)).every((b) => b.status === 'confirmed')).toBe(true);
+    expect((await env.db.query('SELECT kind, weeks FROM booking_series WHERE id=$1', [r.seriesId])).rows[0]).toEqual({ kind: 'dates', weeks: 3 });
+    const n = (await env.db.query(`SELECT title FROM notifications WHERE user_id=$1 AND type='booking_confirmed'`, [c.id])).rows; expect(n).toHaveLength(1); expect(n[0].title).toBe('Multi-date booking confirmed');
+    const mine = (await request(env.app).get('/api/bookings').set(c.auth).expect(200)).body.bookings as any[];
+    expect(mine.find((b) => b.id === r.bookings[1].id)).toMatchObject({ series_index: 1, series_count: 3, series_kind: 'dates' });
+  });
+
+  it('books nothing when one date is taken, and checks the dates', async () => {
+    const c = await registerUser(env, 'customer'); const other = await registerUser(env, 'customer');
+    await startBooking(env, other, fx, ist(dateIn(7), '17:00'));
+    const r = await multi(c, [6, 7], '17:00').expect(409);
+    expect(r.body.error.code).toBe('series_unavailable'); expect(r.body.error.message).toMatch(/One date is/); expect(r.body.error.details.unavailable).toHaveLength(1);
+    expect((await env.db.query(`SELECT count(*)::int AS n FROM bookings WHERE customer_id=$1`, [c.id])).rows[0].n).toBe(0);
+    await multi(c, [6], '17:00').expect(400); // one date is a plain booking
+    expect((await multi(c, [6, 6], '17:00').expect(400)).body.error.code).toBe('dates_overlap'); // the same slot twice
+    expect((await multi(c, [6, 70], '17:00').expect(400)).body.error.code).toBe('too_far');
+    await multi(c, Array.from({ length: 15 }, (_, i) => i + 1), '17:00').expect(400);
+    expect((await multiAt(c, [[6, '17:00', 120], [6, '18:00']]).expect(400)).body.error.code).toBe('dates_overlap');
+  });
+
+  it('books a different time and length on each date, and two slots on one day', async () => {
+    const c = await registerUser(env, 'customer');
+    const r = (await multiAt(c, [[11, '11:00', 120], [8, '07:00'], [8, '09:00']]).expect(201)).body;
+    expect(r.bookings.map((b: any) => b.startsAt)).toEqual([[8, '07:00'], [8, '09:00'], [11, '11:00']].map(([d, t]) => new Date(ist(dateIn(d as number), t as string)).toISOString()));
+    expect(r.bookings.map((b: any) => b.total)).toEqual([800, 800, 1600]); expect(r.total).toBe(3200);
+  });
+});
+
 describe('cancelling weeks of a series', () => {
   it('cancels one week with a refund of just that week from the single payment', async () => {
     const c = await registerUser(env, 'customer'); const r = (await series(c, 40, '10:00', 3).expect(201)).body; await pay(env, c, r.bookingId, r.order.id);
