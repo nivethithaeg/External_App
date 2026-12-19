@@ -15,7 +15,9 @@ const customers = [
 ];
 beforeEach(() => {
   vi.mocked(api.get).mockImplementation(async (url: string, params?: any) => {
-    if (url === '/owner/customers/history') return { bookings: [{ id: 'b1', reference: 'KO-1', status: 'completed', total: 800, starts_at: '2030-01-01T05:30:00.000Z', venue: 'Green Arena', area: 'Turf A' }] };
+    if (url === '/owner/customers/history') return { bookings: [{ id: 'b1', reference: 'KO-1', status: 'completed', total: 800, starts_at: '2030-01-01T05:30:00.000Z', venue: 'Green Arena', area: 'Turf A' }], ledger: [
+      { at: '2029-12-17T12:48:00.000Z', bookingId: 'b1', reference: 'KO-1', kind: 'booked', label: 'Booking KO-1', detail: 'Turf A · game on 1 Jan', debit: 230, credit: 0 },
+      { at: '2029-12-18T08:20:00.000Z', bookingId: 'b1', reference: 'KO-1', kind: 'received', label: 'Payment received', detail: 'Online · KO-1', debit: 0, credit: 200 }] };
     const list = params?.search ? customers.filter((c) => c.name.toLowerCase().includes(params.search.toLowerCase())) : customers;
     return { customers: list, summary: { customers: 3, repeat: 1, bookings: 4, cancellations: 1 } };
   });
@@ -30,7 +32,13 @@ describe('Owner customers page', () => {
     await userEvent.type(screen.getByLabelText('Search'), 'asha');
     await waitFor(() => expect(screen.queryByText('Walk In Ravi')).not.toBeInTheDocument(), { timeout: 3000 });
     await userEvent.click(screen.getByText('Asha Rao'));
-    expect(await screen.findByText(/Green Arena · Turf A/)).toBeInTheDocument();
+    expect(await screen.findByText('History · Asha Rao')).toBeInTheDocument();
+    expect(screen.getByText('Booking KO-1')).toBeInTheDocument(); expect(screen.getByText('Payment received')).toBeInTheDocument();
+    expect(screen.getByText('Still to pay')).toBeInTheDocument(); expect(screen.getByText('₹30 still to be paid by the customer.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Filter by date/ }));
+    await userEvent.type(screen.getByLabelText('From'), '2029-12-18'); // the booking falls before: it moves into the balance before that date
+    await waitFor(() => expect(screen.queryByText('Booking KO-1')).toBeNull());
+    expect(screen.getByText(/Balance before/)).toBeInTheDocument(); expect(screen.getByText('₹30 still to be paid by the customer.')).toBeInTheDocument();
   });
 
   it('has no Add customer button; Edit / Delete stay only for customers added by hand earlier', async () => {

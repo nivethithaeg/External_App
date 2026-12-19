@@ -94,3 +94,70 @@ describe('linked playing areas (a big turf made of smaller turfs)', () => {
     expect((await lock('16:00', 480).expect(400)).body.error.code).toBe('outside_hours'); // 4 PM + 8 hours runs past the 11 PM closing
   });
 });
+
+describe('deleting linked playing areas', () => {
+  const parent = async (id: string) => (await env.db.query('SELECT parent_area_id FROM playing_areas WHERE id=$1', [id])).rows[0].parent_area_id as string | null;
+  it('a part cannot be deleted while it is linked; the link is removed on the big area, all parts at once', async () => {
+    const p1 = await addArea('Court A'), p2 = await addArea('Court B'), p3 = await addArea('Court C');
+    const big = await addArea('Courts A+B+C', { partIds: [p1.id, p2.id, p3.id] });
+    const r = await request(env.app).delete(`/api/owner/areas/${p1.id}`).set(fx.owner.auth).send({}).expect(409);
+    expect(r.body.error.code).toBe('part_linked'); expect(r.body.error.message).toMatch(/Remove the link on "Courts A\+B\+C" first/);
+    expect((await request(env.app).post(`/api/owner/areas/${p1.id}/unlink`).set(fx.owner.auth).send({}).expect(409)).body.error.code).toBe('unlink_on_big'); // never one part alone
+    // a part closed by hand had closed the big area: removing the link opens the big area again
+    await setActive(p1.id, false).expect(200); expect(await active(big.id)).toBe(false);
+    await request(env.app).post(`/api/owner/areas/${big.id}/unlink`).set((await registerUser(env, 'owner')).auth).send({}).expect(403);
+    expect((await request(env.app).post(`/api/owner/areas/${big.id}/unlink`).set(fx.owner.auth).send({}).expect(200)).body.unlinked.sort()).toEqual(['Court A', 'Court B', 'Court C']);
+    for (const p of [p1, p2, p3]) expect(await parent(p.id)).toBeNull();
+    expect(await active(big.id)).toBe(true);
+    await request(env.app).post(`/api/owner/areas/${big.id}/unlink`).set(fx.owner.auth).send({}).expect(409); // nothing linked any more
+    await request(env.app).delete(`/api/owner/areas/${p1.id}`).set(fx.owner.auth).send({}).expect(202);
+  });
+
+  it('deleting the big area removes its links when PlaynX approves; the parts stay as areas of their own', async () => {
+    const p1 = await addArea('Pitch 1'), p2 = await addArea('Pitch 2');
+    const big = await addArea('Full Pitch', { partIds: [p1.id, p2.id] });
+    await request(env.app).delete(`/api/owner/areas/${big.id}`).set(fx.owner.auth).send({}).expect(202);
+    expect(await parent(p1.id)).toBe(big.id); // still linked while the request waits: it can be cancelled
+    await request(env.app).post(`/api/admin/areas/${big.id}/deletion`).set(admin.auth).send({ decision: 'approve' }).expect(200);
+    expect(await parent(p1.id)).toBeNull(); expect(await parent(p2.id)).toBeNull();
+    expect(await active(p1.id)).toBe(true);
+    await request(env.app).delete(`/api/owner/areas/${p1.id}`).set(fx.owner.auth).send({}).expect(202); // now it can be deleted
+  });
+});
+
+describe('editing the link of a big area', () => {
+  const parent = async (id: string) => (await env.db.query('SELECT parent_area_id FROM playing_areas WHERE id=$1', [id])).rows[0].parent_area_id as string | null;
+  const edit = (id: string, partIds: string[], auth = fx.owner.auth) => request(env.app).put(`/api/owner/areas/${id}/parts`).set(auth).send({ partIds });
+  it('swaps a wrong part, adds one and takes one out; the rules on parts are kept', async () => {
+    const g1 = await addArea('Ground 1'), g2 = await addArea('Ground 2'), wrong = await addArea('Wrong court'), g3 = await addArea('Ground 3');
+    const big = await addArea('Whole ground', { partIds: [g1.id, wrong.id] });
+    const r = (await edit(big.id, [g1.id, g2.id]).expect(200)).body; // the wrong one out, the right one in
+    expect(r.added).toEqual([g2.id]); expect(r.removed).toEqual([wrong.id]); expect(r.area.part_ids.sort()).toEqual([g1.id, g2.id].sort());
+    expect(await parent(wrong.id)).toBeNull(); expect(await parent(g2.id)).toBe(big.id);
+    await edit(big.id, [g1.id, g2.id, g3.id]).expect(200); expect(await parent(g3.id)).toBe(big.id); // one more
+    await edit(big.id, [g1.id, g3.id]).expect(200); expect(await parent(g2.id)).toBeNull(); // one out
+    await edit(big.id, [g1.id]).expect(400); // at least 2
+    expect((await edit(g1.id, [g2.id, wrong.id]).expect(409)).body.error.code).toBe('edit_on_big'); // a part has no link of its own to edit
+    const other = await addArea('Other big', { partIds: [g2.id, wrong.id] });
+    expect((await edit(big.id, [g1.id, g3.id, g2.id]).expect(409)).body.error.code).toBe('part_taken'); // already in another big area
+    expect((await edit(big.id, [g1.id, other.id]).expect(409)).body.error.code).toBe('part_is_big');
+    await edit(big.id, [g1.id, g3.id], (await registerUser(env, 'owner')).auth).expect(403);
+  });
+
+  it('a part with a game at the time of a game on the big area cannot be added; a closed part added closes the big area', async () => {
+    const h1 = await addArea('Half 1'), h2 = await addArea('Half 2'), h3 = await addArea('Half 3');
+    const big = await addArea('Full', { partIds: [h1.id, h2.id] });
+    const c = await registerUser(env, 'customer'); const day = dateIn(15);
+    const lock = (areaId: string) => request(env.app).post('/api/slots/lock').set(c.auth).send({ areaId, sportId: fx.football.id, startsAt: ist(day, '10:00'), durationMinutes: 60 });
+    const l1 = (await lock(big.id).expect(201)).body; await request(env.app).post('/api/bookings').set(c.auth).send({ lockId: l1.lockId }).expect(201);
+    const c2 = await registerUser(env, 'customer');
+    const l2 = (await request(env.app).post('/api/slots/lock').set(c2.auth).send({ areaId: h3.id, sportId: fx.football.id, startsAt: ist(day, '10:00'), durationMinutes: 60 }).expect(201)).body;
+    await request(env.app).post('/api/bookings').set(c2.auth).send({ lockId: l2.lockId }).expect(201);
+    const r = await edit(big.id, [h1.id, h2.id, h3.id]).expect(409);
+    expect(r.body.error.code).toBe('part_booked'); expect(r.body.error.message).toMatch(/"Half 3" has a booking at the same time/);
+    expect(await parent(h3.id)).toBeNull();
+    const h4 = await addArea('Half 4'); await setActive(h4.id, false).expect(200);
+    await edit(big.id, [h1.id, h2.id, h4.id]).expect(200); expect(await active(big.id)).toBe(false);
+    await edit(big.id, [h1.id, h2.id]).expect(200); expect(await active(big.id)).toBe(true); // the closed part is out: open again
+  });
+});

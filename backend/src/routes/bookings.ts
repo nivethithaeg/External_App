@@ -10,7 +10,7 @@ import { cancelBooking, cancelSeriesFrom, createSeries, rescheduleBooking, relea
 
 export const BOOKING_SELECT = `
   SELECT b.id, b.reference, b.status, lower(b.during) AS starts_at, upper(b.during) AS ends_at, b.subtotal, b.discount, b.total, b.addons_total::float8 AS addons_total,
-         b.cancel_reason, b.cancelled_at, b.wallet_amount::float8 AS wallet_amount, b.advance_amount::float8 AS advance_amount, b.amount_paid::float8 AS amount_paid, COALESCE(b.payment_discount,0)::float8 AS payment_discount, b.series_id, b.series_index, b.is_split, (SELECT count(*)::int FROM bookings s WHERE s.series_id=b.series_id) AS series_count, b.reschedule_count, b.rescheduled_at, b.created_at, b.expires_at, b.sport_id, sp.name AS sport, b.source, b.payment_method,
+         b.cancel_reason, b.cancelled_at, b.wallet_amount::float8 AS wallet_amount, b.advance_amount::float8 AS advance_amount, b.amount_paid::float8 AS amount_paid, COALESCE(b.payment_discount,0)::float8 AS payment_discount, b.series_id, b.series_index, b.is_split, (SELECT count(*)::int FROM bookings s WHERE s.series_id=b.series_id) AS series_count, (SELECT bs.kind FROM booking_series bs WHERE bs.id=b.series_id) AS series_kind, b.reschedule_count, b.rescheduled_at, b.created_at, b.expires_at, b.sport_id, sp.name AS sport, b.source, b.payment_method,
          v.id AS venue_id, v.name AS venue_name, v.address, v.city, v.lat, v.lng, v.timezone, v.cancellation_hours,
          a.id AS area_id, a.name AS area_name,
          (SELECT url FROM venue_images i WHERE i.venue_id=v.id AND i.area_id IS NULL AND i.kind='image' AND NOT i.is_pending ORDER BY i.is_cover DESC, i.sort_order LIMIT 1) AS cover_image,
@@ -49,6 +49,14 @@ export function bookingRoutes(ctx: Ctx) {
   /** Book the same slot every week for 2 to 8 weeks, paid in one go. */
   r.post('/bookings/recurring', requireRole('customer'), async (req, res) => {
     const b = parse(z.object({ areaId: z.uuid(), sportId: z.number().int().positive(), startsAt: z.iso.datetime({ offset: true }), durationMinutes: z.number().int().min(30).max(1440), weeks: z.number().int().min(2).max(8), useWallet: z.boolean().optional() }), req.body);
+    const u = (await ctx.db.query('SELECT email_verified, phone FROM users WHERE id=$1', [req.user!.id])).rows[0];
+    if (!u.phone) throw new HttpError(403, 'Please add your mobile number in My Profile before booking', 'phone_missing');
+    if (!u.email_verified) throw new HttpError(403, 'Please verify your email before booking', 'email_unverified');
+    res.status(201).json(await createSeries(ctx, req.user!, b));
+  });
+  /** Book 2 to 14 slots the customer picked, each with its own date, time and length, paid in one go. */
+  r.post('/bookings/multi-date', requireRole('customer'), async (req, res) => {
+    const b = parse(z.object({ areaId: z.uuid(), sportId: z.number().int().positive(), items: z.array(z.object({ startsAt: z.iso.datetime({ offset: true }), durationMinutes: z.number().int().min(30).max(1440) })).min(2).max(14), useWallet: z.boolean().optional() }), req.body);
     const u = (await ctx.db.query('SELECT email_verified, phone FROM users WHERE id=$1', [req.user!.id])).rows[0];
     if (!u.phone) throw new HttpError(403, 'Please add your mobile number in My Profile before booking', 'phone_missing');
     if (!u.email_verified) throw new HttpError(403, 'Please verify your email before booking', 'email_unverified');

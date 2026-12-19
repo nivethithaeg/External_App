@@ -159,6 +159,8 @@ export function adminExtraRoutes(ctx: Ctx) {
       : `UPDATE playing_areas SET deletion_status=NULL, deletion_requested_at=NULL, deletion_reason=NULL, deletion_note=$2, is_active=COALESCE(active_before_delete, is_active), active_before_delete=NULL
           WHERE id=$1 AND deletion_status='pending' RETURNING id, name, venue_id`, b.decision === 'approve' ? [id] : [id, b.note])).rows[0];
     if (!a) throw notFound('No deletion request for this playing area');
+    // a deleted big area lets go of its parts: they stay, as playing areas booked on their own
+    if (b.decision === 'approve') await ctx.db.query('UPDATE playing_areas SET parent_area_id=NULL WHERE parent_area_id=$1 OR (id=$1 AND parent_area_id IS NOT NULL)', [a.id]);
     const v = (await ctx.db.query('SELECT owner_id, name FROM venues WHERE id=$1', [a.venue_id])).rows[0];
     await audit(ctx.db, req, b.decision === 'approve' ? 'admin.area_deleted' : 'admin.area_deletion_rejected', 'area', id, { note: b.note ?? null });
     await ctx.notifier.notify(v.owner_id, { title: b.decision === 'approve' ? 'Playing area deleted' : 'Playing area not deleted', type: 'area_status', data: { link: '/owner/areas' },

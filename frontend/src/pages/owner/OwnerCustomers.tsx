@@ -17,13 +17,81 @@ export function downloadCsv(name: string, header: string[], rows: unknown[][]) {
 }
 
 /** Everyone who booked with this owner, one row each, as on JusGo's Customers page. */
+/** one line of a customer's account: a booking charged (debit), a payment, discount or cancellation (credit), a refund (debit) */
+interface LedgerEntry { at: string; bookingId: string; reference: string; kind: 'booked' | 'received' | 'discount' | 'cancelled' | 'refund'; label: string; detail: string; debit: number; credit: number }
+const r2 = (n: number) => Math.round(n * 100) / 100;
+/** a running balance in plain words: what the customer still owes, or what they paid extra */
+const balanceText = (n: number) => (r2(n) < 0 ? `${money(-r2(n))} due` : r2(n) > 0 ? `${money(r2(n))} extra` : money(0));
+const tone = (n: number) => (r2(n) < 0 ? 'text-danger' : r2(n) > 0 ? 'text-ok' : 'text-muted');
+const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' });
+const shortTime = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' });
+const fmtDay = (d: string) => shortDate(`${d}T12:00:00+05:30`);
+const ICON: Record<LedgerEntry['kind'], string> = { booked: '🏟️', received: '💰', discount: '🏷️', cancelled: '✖️', refund: '↩️' };
+
+/** A customer's account with the venue: what they were charged, what they paid, and what is still due, line by line. */
+export function CustomerLedger({ customer, ledger }: { customer: { mobile?: string | null; city?: string | null; email?: string | null }; ledger: LedgerEntry[] }) {
+  const [filter, setFilter] = useState(false);
+  const [from, setFrom] = useState(''); const [to, setTo] = useState('');
+  const before = r2(ledger.filter((e) => from && dayOf(e.at) < from).reduce((n, e) => n + e.credit - e.debit, 0));
+  const shown = ledger.filter((e) => (!from || dayOf(e.at) >= from) && (!to || dayOf(e.at) <= to));
+  let run = before;
+  const rows = shown.map((e) => { run = r2(run + e.credit - e.debit); return { ...e, balance: run }; });
+  const charged = r2(shown.reduce((n, e) => n + e.debit, 0)), paid = r2(shown.reduce((n, e) => n + e.credit, 0));
+  const closing = r2(before + paid - charged);
+  const clear = () => { setFrom(''); setTo(''); setFilter(false); };
+  return (
+    <div className="space-y-4 text-sm">
+      <p className="text-muted">{[customer.mobile, customer.city, customer.email].filter(Boolean).join(' · ') || 'No contact details'}{(customer as any).note ? ` · ${(customer as any).note}` : ''}</p>
+
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+        <div className="rounded-xl border border-line p-3"><p className="text-xs text-muted">Total charged</p><p className="text-lg font-bold">{money(charged)}</p></div>
+        <div className="rounded-xl border border-line p-3"><p className="text-xs text-muted">Total paid</p><p className="text-lg font-bold">{money(paid)}</p></div>
+        <div aria-label="Balance" className={`rounded-xl border p-3 ${closing < 0 ? 'border-danger/40 bg-danger/10' : closing > 0 ? 'border-ok/40 bg-ok/10' : 'border-line'}`}>
+          <p className="text-xs text-muted">{closing < 0 ? 'Still to pay' : closing > 0 ? 'Paid extra' : 'Balance'}</p>
+          <p className={`text-lg font-bold ${tone(closing)}`}>{closing === 0 ? 'All paid ✓' : money(Math.abs(closing))}</p></div>
+      </div>
+      <p className="-mt-2 text-xs text-muted">{closing < 0 ? `${money(-closing)} still to be paid by the customer.` : closing > 0 ? `${money(closing)} paid extra: it is with you.` : 'Nothing is due from this customer.'}</p>
+
+      <div className="flex flex-wrap items-end gap-2">
+        {!filter ? <Button variant="ghost" className="!py-1.5" onClick={() => setFilter(true)}>📅 Filter by date</Button> : (<>
+          <div className="w-40"><Input label="From" type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></div>
+          <div className="w-40"><Input label="To" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></div>
+          <Button variant="ghost" className="!py-2" onClick={clear}>Clear</Button></>)}
+      </div>
+
+      <div className="overflow-x-auto rounded-xl border border-line">
+        <table className="w-full min-w-[560px] text-sm" aria-label="Customer history">
+          <thead className="bg-surface2/60 text-left text-xs text-muted"><tr>
+            <th className="px-3 py-2 font-semibold">Date</th><th className="px-3 py-2 font-semibold">Details</th>
+            <th className="px-3 py-2 text-right font-semibold">Charged</th><th className="px-3 py-2 text-right font-semibold">Paid</th><th className="px-3 py-2 text-right font-semibold">Balance</th></tr></thead>
+          <tbody className="divide-y divide-line">
+            {from && <tr className="bg-surface2/30"><td className="px-3 py-2 text-muted" colSpan={4}>Balance before {fmtDay(from)}</td><td className={`px-3 py-2 text-right font-semibold ${tone(before)}`}>{balanceText(before)}</td></tr>}
+            {rows.length === 0 ? <tr><td colSpan={5} className="px-3 py-6 text-center text-muted">{ledger.length ? 'Nothing on these dates.' : 'No bookings or payments yet.'}</td></tr> : rows.map((e, i) => (
+              <tr key={`${e.bookingId}-${e.kind}-${i}`}>
+                <td className="whitespace-nowrap px-3 py-2.5">{shortDate(e.at)}<span className="block text-xs text-muted">{shortTime(e.at)}</span></td>
+                <td className="px-3 py-2.5"><span aria-hidden className="mr-1">{ICON[e.kind]}</span><b>{e.label}</b><span className="block text-xs text-muted">{e.detail}</span></td>
+                <td className="px-3 py-2.5 text-right">{e.debit ? money(e.debit) : <span className="text-muted">–</span>}</td>
+                <td className="px-3 py-2.5 text-right text-ok">{e.credit ? money(e.credit) : <span className="text-muted">–</span>}</td>
+                <td className={`whitespace-nowrap px-3 py-2.5 text-right font-semibold ${tone(e.balance)}`}>{balanceText(e.balance)}</td></tr>))}
+          </tbody>
+          {rows.length > 0 && <tfoot className="border-t-2 border-line font-bold"><tr>
+            <td className="px-3 py-2.5" colSpan={2}>Total</td><td className="px-3 py-2.5 text-right">{money(charged)}</td><td className="px-3 py-2.5 text-right text-ok">{money(paid)}</td>
+            <td className={`whitespace-nowrap px-3 py-2.5 text-right ${tone(closing)}`}>{balanceText(closing)}</td></tr></tfoot>}
+        </table>
+      </div>
+      <p className="text-xs text-muted"><b>Charged</b>: bookings, and refunds you gave back. <b>Paid</b>: payments, discounts, and cancelled bookings. <b>Balance</b>: what the customer still owes (due) or paid extra.</p>
+    </div>
+  );
+}
+
 export function OwnerCustomersPage() {
   const qc = useQueryClient();
   const [form, setForm] = useState<{ id?: string; name: string; mobile: string; city: string; note: string } | null>(null); const [formErr, setFormErr] = useState('');
   const [search, setSearch] = useState('');
   const [sel, setSel] = useState<Customer | null>(null);
   const q = useQuery({ queryKey: ['owner-customers', search], queryFn: () => get<Data>('/owner/customers', search ? { search } : {}), placeholderData: (prev) => prev });
-  const history = useQuery({ queryKey: ['owner-customer-history', sel?.key], enabled: !!sel, queryFn: () => get<{ bookings: any[] }>('/owner/customers/history', { key: sel!.key }) });
+  const history = useQuery({ queryKey: ['owner-customer-history', sel?.key], enabled: !!sel, queryFn: () => get<{ bookings: any[]; ledger: LedgerEntry[] }>('/owner/customers/history', { key: sel!.key }) });
   const refresh = () => qc.invalidateQueries({ queryKey: ['owner-customers'] });
   const saveCustomer = useMutation({
     mutationFn: () => { const body = { name: form!.name.trim(), mobile: form!.mobile.replace(/[\s-]/g, ''), city: form!.city.trim(), note: form!.note.trim() }; return form!.id ? put(`/owner/customers/${form!.id}`, body) : post('/owner/customers', body); },
@@ -68,26 +136,9 @@ export function OwnerCustomersPage() {
           {formErr && <p role="alert" className="text-sm text-danger">{formErr}</p>}
           <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setForm(null)}>Cancel</Button><Button loading={saveCustomer.isPending} onClick={goSave}>Save</Button></div></div>}
       </Modal>
-      <Modal open={!!sel} onClose={() => setSel(null)} title={sel ? sel.name : ''}>
-        {sel && (history.isLoading ? <Loading /> : (() => {
-          const list = history.data?.bookings ?? []; const live = list.filter((b) => b.status !== 'cancelled' && b.status !== 'no_show');
-          const spent = live.reduce((n, b) => n + (b.total || 0), 0), paid = live.reduce((n, b) => n + (b.paid || 0), 0);
-          const tx = list.filter((b) => (b.paid || 0) > 0).slice(0, 5);
-          return (
-            <div className="space-y-4 text-sm">
-              <p className="text-muted">{[sel.mobile, sel.city, sel.email].filter(Boolean).join(' · ') || 'No contact details'}{(sel as any).note ? ` · ${(sel as any).note}` : ''}</p>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {[['Bookings', String(list.length)], ['Cancelled', String(list.length - live.length)], ['Total value', money(spent)], ['Pending', money(Math.max(0, spent - paid))]].map(([l, v]) => <div key={l} className="rounded-xl border border-line p-2.5"><p className="text-xs text-muted">{l}</p><p className="font-bold">{v}</p></div>)}
-              </div>
-              <section aria-label="Booking history"><h3 className="mb-1 font-bold">Booking history</h3>
-                {list.length === 0 ? <p className="text-muted">No bookings.</p> : (
-                  <ul className="max-h-72 divide-y divide-line overflow-auto rounded-xl border border-line">{list.map((b) => (
-                    <li key={b.id} className="space-y-0.5 px-3 py-2"><div className="flex flex-wrap items-center justify-between gap-2"><b>{b.venue} · {b.area}{b.sport ? ` · ${b.sport}` : ''}</b><Badge status={b.status === 'cancelled' || b.status === 'no_show' ? 'rejected' : 'approved'}>{titleCase(b.status)}</Badge></div>
-                      <div className="flex flex-wrap justify-between gap-2 text-xs text-muted"><span>{fmtDateTime(b.starts_at)} · {b.reference}</span><span>{money(b.total)}{b.status !== 'cancelled' && (b.paid || 0) < b.total ? ` · ${money(b.total - (b.paid || 0))} pending` : ''}</span></div>
-                      {b.cancel_reason && <p className="text-xs text-danger">Cancelled: {b.cancel_reason}</p>}</li>))}</ul>)}</section>
-              <section aria-label="Recent transactions"><h3 className="mb-1 font-bold">Recent transactions</h3>
-                {tx.length === 0 ? <p className="text-muted">No payments yet.</p> : <ul className="divide-y divide-line rounded-xl border border-line">{tx.map((b) => <li key={b.id} className="flex justify-between gap-2 px-3 py-2"><span>{b.reference}<span className="block text-xs text-muted">{fmtDateTime(b.starts_at)}{b.payment_method ? ` · ${titleCase(b.payment_method)}` : ''}</span></span><b>{money(b.paid)}</b></li>)}</ul>}</section>
-            </div>); })())}
+      <Modal wide open={!!sel} onClose={() => setSel(null)} title={sel ? `History · ${sel.name}` : ''}>
+        {sel && (history.isLoading ? <Loading /> : history.isError ? <p role="alert" className="text-sm text-danger">{apiError(history.error)}</p>
+          : <CustomerLedger customer={sel} ledger={history.data?.ledger ?? []} />)}
       </Modal>
     </div>
   );
