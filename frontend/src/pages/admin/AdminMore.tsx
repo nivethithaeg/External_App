@@ -1,3 +1,4 @@
+import { PopSelect } from '../../components/PopSelect';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -188,7 +189,7 @@ export function AdminTeam() {
   return (
     <div><PageHeader title="Admin team" subtitle="Role-based permissions" actions={<Button onClick={() => { setErr(''); setOpen(true); }}>+ Add admin</Button>} />
       <QueryBoundary q={q}>{(d) => <Table rows={d.admins} columns={[{ key: 'full_name', header: 'Name', render: (a) => <div><b>{a.full_name}</b><div className="text-xs text-muted">{a.email}</div></div> },
-        { key: 'admin_role', header: 'Role', render: (a) => a.id === user?.id ? <Badge status="approved">{titleCase(a.admin_role)} (you)</Badge> : <select aria-label={`Role for ${a.full_name}`} className="field !w-56 !py-1.5" value={a.admin_role} onChange={(e) => window.confirm(`Change ${a.full_name} to ${e.target.value}?`) && role.mutate({ id: a.id, adminRole: e.target.value })}>{ROLES.map(([v]) => <option key={v} value={v}>{titleCase(v)}</option>)}</select> },
+        { key: 'admin_role', header: 'Role', render: (a) => a.id === user?.id ? <Badge status="approved">{titleCase(a.admin_role)} (you)</Badge> : <PopSelect wrapClassName="w-fit max-w-full" aria-label={`Role for ${a.full_name}`} className="field !w-56 !py-1.5" value={a.admin_role} onChange={(e) => window.confirm(`Change ${a.full_name} to ${e.target.value}?`) && role.mutate({ id: a.id, adminRole: e.target.value })}>{ROLES.map(([v]) => <option key={v} value={v}>{titleCase(v)}</option>)}</PopSelect> },
         { key: 'perm', header: 'Permissions', render: (a) => (a.admin_role === 'super_admin' ? <span className="text-muted">Everything</span> : <span className="flex items-center gap-2"><span className="text-muted">{a.admin_permissions ? `${a.admin_permissions.length} chosen` : 'Role default'}</span>{a.id !== user?.id && <Button variant="ghost" className="!py-1" onClick={() => setPm({ a, custom: !!a.admin_permissions, list: a.admin_permissions ?? [] })}>Permissions</Button>}</span>) },
         { key: 'mfa', header: 'Two-step sign-in', render: (a) => <span className="flex flex-wrap items-center gap-2">{a.mfa_enabled ? <Badge status="approved">On</Badge> : <Badge status="pending">Not set up yet</Badge>}
           {a.mfa_enabled && a.id !== user?.id && <button type="button" className="text-xs font-semibold text-danger underline" onClick={() => { if (window.confirm(`Reset two-step sign-in for ${a.full_name}? They are signed out and set up a new authenticator at their next sign-in.`)) resetMfa.mutate(a.id); }}>Reset</button>}</span> },

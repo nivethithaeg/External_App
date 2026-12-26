@@ -79,15 +79,15 @@ export function HowSection() {
     <section id="how" aria-labelledby="how-h" className="scroll-mt-32 lg:scroll-mt-24">
       <Reveal className="text-center"><Kicker className="justify-center">How PlaynX works</Kicker>
         <h2 id="how-h" className="font-display text-3xl font-extrabold tracking-tight sm:text-5xl">Book your game in <Grad>4 simple steps</Grad></h2></Reveal>
-      <div ref={ref} className={cx('lp-steps relative mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4', seen && 'is-seen')}>
-        <span aria-hidden="true" className="lp-steps-line absolute left-[12.5%] right-[12.5%] top-8 hidden h-1 rounded-full lg:block" />
+      <div ref={ref} className={cx('lp-steps relative mt-8 grid grid-cols-4 gap-2 sm:mt-12 sm:gap-6', seen && 'is-seen')}>
+        <span aria-hidden="true" className="lp-steps-line absolute left-[12.5%] right-[12.5%] top-[22px] h-1 rounded-full sm:top-8" />
         {STEPS.map(([d, t, s], i) => (
           <div key={t} className="lp-step relative text-center" style={{ '--i': i } as CSSProperties}>
-            <div className={cx('lp-step-ico relative z-10 mx-auto grid h-16 w-16 place-items-center rounded-2xl text-white shadow-[0_14px_28px_-12px_rgb(114_0_255/.7)]', i === 3 ? 'bg-gradient-to-br from-[#FFB020] to-[#FF8C00]' : 'bg-gradient-to-br from-[#7200FF] to-[#A100FF]')}>
-              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} pathLength={1} /></svg></div>
-            <span className="mt-4 block text-xs font-bold uppercase tracking-[.2em] text-[#7200FF] dark:text-[#C9A6FF]">Step {i + 1}</span>
-            <h3 className="mt-1 font-display text-xl font-bold">{t}</h3>
-            <p className="mt-1 text-sm text-muted">{s}</p>
+            <div className={cx('lp-step-ico relative z-10 mx-auto grid h-12 w-12 place-items-center sm:h-16 sm:w-16 rounded-2xl text-white shadow-[0_14px_28px_-12px_rgb(114_0_255/.7)]', i === 3 ? 'bg-gradient-to-br from-[#FFB020] to-[#FF8C00]' : 'bg-gradient-to-br from-[#7200FF] to-[#A100FF]')}>
+              <svg viewBox="0 0 24 24" className="h-[22px] w-[22px] sm:h-7 sm:w-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} pathLength={1} /></svg></div>
+            <span className="mt-3 block text-[10px] font-bold uppercase tracking-[.12em] text-[#7200FF] sm:mt-4 sm:text-xs sm:tracking-[.2em] dark:text-[#C9A6FF]">Step {i + 1}</span>
+            <h3 className="mt-1 font-display text-[15px] font-bold sm:text-xl">{t}</h3>
+            <p className="mt-1 text-[11px] leading-snug text-muted sm:text-sm">{s}</p>
           </div>))}
       </div>
     </section>

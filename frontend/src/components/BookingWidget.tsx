@@ -1,3 +1,4 @@
+import { PopSelect } from './PopSelect';
 import { celebratePayment } from '../lib/paymentCelebration';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -308,7 +309,7 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
 
           <fieldset className="space-y-3 rounded-xl border border-line p-3 text-sm"><legend className="px-1 text-xs font-semibold uppercase tracking-wide text-muted">Options</legend>
             {multiDate ? <p className="text-xs text-muted">Booking every slot on your list. To repeat one slot every week instead, keep just one slot in the list.</p> : <label className="flex items-center justify-between gap-3"><span><b>Repeat weekly</b><span className="block text-xs text-muted">Same slot every week, paid in one go. Each week can be cancelled on its own.</span></span>
-              <select aria-label="Repeat weekly" className="field !w-auto" value={weeks} onChange={(e) => setWeeks(+e.target.value)}><option value={1}>Just this once</option>{[2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{n} weeks</option>)}</select></label>}
+              <PopSelect wrapClassName="w-fit max-w-full" aria-label="Repeat weekly" className="field !w-auto" value={weeks} onChange={(e) => setWeeks(+e.target.value)}><option value={1}>Just this once</option>{[2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{n} weeks</option>)}</PopSelect></label>}
             {(walletQ.data?.balance ?? 0) > 0 && <label className="flex items-center justify-between gap-3"><span><b>Use my wallet balance</b><span className="block text-xs text-muted">{money(walletQ.data!.balance)} available. The card pays only what is left.</span></span>
               <input type="checkbox" aria-label="Use my wallet balance" className="h-5 w-5 accent-[rgb(var(--brand))]" checked={useWallet} onChange={(e) => setUseWallet(e.target.checked)} /></label>}
           </fieldset>

@@ -1,3 +1,4 @@
+import { PopSelect } from '../../components/PopSelect';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
@@ -19,10 +20,10 @@ const TIMES = Array.from({ length: 48 }, (_, i) => { const h = Math.floor(i / 2)
 /** With `opens` (a closing time): the times up to the opening time are on the next day, listed after midnight, so a day can run until 2 AM. */
 function TimeSelect12({ label, value, onChange, midnightEnd, opens }: { label: string; value: string; onChange(v: string): void; midnightEnd?: boolean; opens?: string }) {
   const later = opens ? TIMES.filter((t) => t.value > opens) : TIMES, nextDay = opens ? TIMES.filter((t) => t.value !== '00:00' && t.value < opens) : [];
-  return <select aria-label={label} className="field !w-auto !py-1.5" value={value} onChange={(e) => onChange(e.target.value)}>
+  return <PopSelect wrapClassName="w-fit max-w-full" aria-label={label} className="field !w-auto !py-1.5" value={value} onChange={(e) => onChange(e.target.value)}>
     {!TIMES.some((t) => t.value === value) && value !== '24:00' && <option value={value}>{value || 'Select'}</option>}
     {later.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}{midnightEnd && <option value="24:00">12:00 AM (midnight)</option>}
-    {nextDay.length > 0 && <optgroup label="Next day (after midnight)">{nextDay.map((t) => <option key={t.value} value={t.value}>{t.label} (next day)</option>)}</optgroup>}</select>;
+    {nextDay.length > 0 && <optgroup label="Next day (after midnight)">{nextDay.map((t) => <option key={t.value} value={t.value}>{t.label} (next day)</option>)}</optgroup>}</PopSelect>;
 }
 function Toggle({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange(v: boolean): void; disabled?: boolean }) {
   return <label className={cx('inline-flex cursor-pointer items-center gap-2 text-sm', disabled && 'opacity-60')}><input type="checkbox" role="switch" aria-label={label} className="h-4 w-4 accent-brand" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />{label}</label>;

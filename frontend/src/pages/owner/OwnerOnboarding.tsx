@@ -242,18 +242,22 @@ export function OwnerWelcomePage() {
 
 function Progress({ step, furthest, issues, onGo }: { step: number; furthest: number; issues: Set<number>; onGo(i: number): void }) {
   return (
-    <ol className="mb-6 flex items-center gap-1 overflow-x-auto" aria-label="Registration progress">
+    <div className="mb-6">
+    <ol className="flex items-start" aria-label="Registration progress">
       {STEPS.map((s, i) => {
         const done = i < step, cur = i === step, can = i <= furthest;
         return (
-          <li key={s} className="flex flex-1 items-center gap-1" aria-current={cur ? 'step' : undefined}>
-            <button type="button" aria-disabled={!can || undefined} onClick={() => onGo(i)} className={cx('flex min-w-0 flex-1 flex-col items-center gap-1', !can && 'opacity-60')}>
+          <li key={s} className="relative min-w-0 flex-1" aria-current={cur ? 'step' : undefined}>
+            <button type="button" aria-disabled={!can || undefined} onClick={() => onGo(i)} className={cx('flex w-full flex-col items-center gap-1', !can && 'opacity-60')}>
               <span className={cx('relative grid h-8 w-8 place-items-center rounded-full border-2 text-sm font-bold transition', cur && 'step-cur', cur ? 'border-brand bg-brand text-brand-ink' : done ? 'border-brand bg-brand/20 text-ink' : 'border-line text-muted')}>{done ? '✓' : i + 1}{issues.has(i) && !cur && <span aria-label="has missing items" className="absolute -right-1 -top-1 grid h-4 w-4 place-items-center rounded-full bg-danger text-[10px] font-bold text-white">!</span>}</span>
-              <span className={cx('truncate text-[11px] font-semibold', cur ? 'text-ink' : 'text-muted')}>{s}</span></button>
-            {i < STEPS.length - 1 && <span className="step-line mb-4 h-0.5 w-full min-w-3 flex-1 bg-line" aria-hidden="true"><i className={cx('step-fill', done && 'is-done')} /></span>}
+              <span className={cx('sr-only text-center text-[11px] font-semibold leading-tight sm:not-sr-only sm:px-1', cur ? 'text-ink' : 'text-muted')}>{s}</span></button>
+            {i < STEPS.length - 1 && <span className="absolute left-[calc(50%+1.25rem)] right-[calc(-50%+1.25rem)] top-[15px]" aria-hidden="true"><span className="step-line block h-0.5 w-full bg-line"><i className={cx('step-fill', done && 'is-done')} /></span></span>}
           </li>);
       })}
     </ol>
+    {/* six names do not fit side by side on a phone: there, only the open step's name is shown, in full */}
+    <p className="mt-2 text-center text-sm font-semibold sm:hidden" aria-hidden="true">{`Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}`}</p>
+    </div>
   );
 }
 

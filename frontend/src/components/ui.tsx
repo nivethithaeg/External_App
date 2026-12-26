@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { memo, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes, createContext, useContext } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { cx, statusTone, titleCase } from '../lib/utils';
+import { cx, statusTone, themeClass, titleCase } from '../lib/utils';
+import { PopSelect } from './PopSelect';
 import { apiError } from '../lib/api';
 import { autoRules } from '../lib/inputRules';
 
@@ -102,13 +103,13 @@ export function TimeInput({ label, ariaLabel, value, onChange, disabled, error }
   };
   const mins = Array.from({ length: 12 }, (_, i) => i * 5); if (min !== null && !mins.includes(min)) mins.push(min);
   const name = label ?? ariaLabel ?? 'Time';
-  const sel = 'field !w-auto min-w-0 !px-2 !py-2';
+  const sel = 'field !w-auto max-w-full !px-2 !py-2';
   const body = (id?: string) => (
     <div role="group" aria-label={name} className="flex flex-wrap items-center gap-1.5">
-      <select id={id} aria-label={`${name} hour`} className={sel} disabled={disabled} value={h12} onChange={(e) => emit(e.target.value, String(min ?? 0), ap)}>{h12 === '' && <option value="">--</option>}{Array.from({ length: 12 }, (_, i) => i + 1).map((h) => <option key={h} value={h}>{h}</option>)}</select>
+      <PopSelect wrapClassName="min-w-0" id={id} aria-label={`${name} hour`} className={sel} disabled={disabled} value={h12} onChange={(e) => emit(e.target.value, String(min ?? 0), ap)}>{h12 === '' && <option value="">--</option>}{Array.from({ length: 12 }, (_, i) => i + 1).map((h) => <option key={h} value={h}>{h}</option>)}</PopSelect>
       <span aria-hidden="true">:</span>
-      <select aria-label={`${name} minutes`} className={sel} disabled={disabled} value={min === null ? '' : String(min)} onChange={(e) => emit(h12, e.target.value, ap)}>{min === null && <option value="">--</option>}{mins.sort((a, b) => a - b).map((v) => <option key={v} value={v}>{String(v).padStart(2, '0')}</option>)}</select>
-      <select aria-label={`${name} AM or PM`} className={sel} disabled={disabled} value={ap} onChange={(e) => emit(h12, String(min ?? 0), e.target.value)}>{ap === '' && <option value="">--</option>}<option value="AM">AM</option><option value="PM">PM</option></select>
+      <PopSelect wrapClassName="min-w-0" aria-label={`${name} minutes`} className={sel} disabled={disabled} value={min === null ? '' : String(min)} onChange={(e) => emit(h12, e.target.value, ap)}>{min === null && <option value="">--</option>}{mins.sort((a, b) => a - b).map((v) => <option key={v} value={v}>{String(v).padStart(2, '0')}</option>)}</PopSelect>
+      <PopSelect wrapClassName="min-w-0" aria-label={`${name} AM or PM`} className={sel} disabled={disabled} value={ap} onChange={(e) => emit(h12, String(min ?? 0), e.target.value)}>{ap === '' && <option value="">--</option>}<option value="AM">AM</option><option value="PM">PM</option></PopSelect>
     </div>
   );
   return label ? <Field label={label} error={error}>{(id) => body(id)}</Field> : body();
@@ -120,7 +121,7 @@ export function Textarea({ label, error, mandatory, ...p }: TextareaHTMLAttribut
   return <Field label={label} error={error} soft={soft} mandatory={mandatory || p.required}>{(id) => <textarea id={id} rows={3} aria-required={mandatory || p.required ? true : undefined} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} {...p} className={cx('field', error && 'border-danger', p.className)} />}</Field>;
 }
 export function Select({ label, error, hint, mandatory, children, ...p }: SelectHTMLAttributes<HTMLSelectElement> & { label: string; error?: string; hint?: string; mandatory?: boolean }) {
-  return <Field label={label} error={error} hint={hint} mandatory={mandatory || p.required}>{(id) => <select id={id} aria-required={mandatory || p.required ? true : undefined} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} {...p} className={cx('field', error && 'border-danger', p.className)}>{children}</select>}</Field>;
+  return <Field label={label} error={error} hint={hint} mandatory={mandatory || p.required}>{(id) => <PopSelect id={id} aria-required={mandatory || p.required ? true : undefined} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} {...p} className={cx('field', error && 'border-danger', p.className)}>{children}</PopSelect>}</Field>;
 }
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
@@ -136,9 +137,6 @@ export function Badge({ status, children }: { status: string; children?: ReactNo
     </span>
   );
 }
-
-/** The page's colour theme class, so a dialog drawn outside the page still uses the same palette. */
-const themeClass = () => (typeof document === 'undefined' ? '' : document.querySelector('.admin-theme') ? 'admin-theme' : document.querySelector('.customer-theme') ? 'customer-theme' : '');
 
 /** `locked` makes it impossible to skip: no close button, Escape or click outside. The content decides when it goes away. */
 /** Inside this, a pop-up is drawn in place on the page (a tab's content) instead of over it. Pop-ups opened from it are normal again. */
@@ -202,12 +200,13 @@ export function QueryBoundary<T>({ q, children, empty }: { q: { isLoading: boole
   return <>{children(q.data)}</>;
 }
 
-export function Tabs({ tabs, value, onChange }: { tabs: { id: string; label: string }[]; value: string; onChange(v: any): void }) {
+/** `fit`: a few short tabs that share the full width and all stay visible on a phone, instead of scrolling sideways. */
+export function Tabs({ tabs, value, onChange, fit }: { tabs: { id: string; label: string }[]; value: string; onChange(v: any): void; fit?: boolean }) {
   return (
     <div role="tablist" className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1">
       {tabs.map((t) => (
         <button key={t.id} role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)}
-          className={cx('whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition', value === t.id ? 'bg-brand text-brand-ink' : 'text-muted hover:text-ink')}>{t.label}</button>
+          className={cx('whitespace-nowrap rounded-lg py-2 font-semibold transition', fit ? 'flex-auto px-1.5 text-xs sm:px-4 sm:text-sm' : 'px-4 text-sm', value === t.id ? 'bg-brand text-brand-ink' : 'text-muted hover:text-ink')}>{t.label}</button>
       ))}
     </div>
   );

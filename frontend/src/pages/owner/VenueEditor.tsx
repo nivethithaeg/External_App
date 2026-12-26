@@ -144,7 +144,7 @@ export function VenueEditorPage() {
           <PageHeader title={venue.name} subtitle={[venue.city, venue.state].filter(Boolean).join(', ')} actions={<Badge status={venue.status}>{st.label}</Badge>} />
           <div role="status" className="rounded-xl border border-line bg-surface p-3 text-sm"><b>{st.label}:</b> {st.text}</div>
           {venue.status === 'rejected' && venue.rejection_reason && <p role="alert" className="rounded-xl border border-danger/40 bg-danger/10 p-3 text-sm text-danger"><b>Reason from PlaynX:</b> {venue.rejection_reason}</p>}
-          <Tabs tabs={[{ id: 'overview', label: '360° View' }, { id: 'areas', label: 'Playing areas' }, { id: 'edit', label: 'Edit venue' }]} value={tab} onChange={(t) => setSp(t === 'overview' ? {} : { tab: t }, { replace: true })} />
+          <Tabs fit tabs={[{ id: 'overview', label: '360° View' }, { id: 'areas', label: 'Playing areas' }, { id: 'edit', label: 'Edit venue' }]} value={tab} onChange={(t) => setSp(t === 'overview' ? {} : { tab: t }, { replace: true })} />
           {tab === 'overview' && (<div className="space-y-4"><VenueSummary venue={venue} />
             <Card className="space-y-3 p-5"><h2 className="text-xl font-bold">360° Venue View</h2>
               {pano ? <PanoramaViewer src={pano.url} alt={`${venue.name} 360° view`} /> : <p className="text-sm text-muted">No 360° photo yet. Add one in the Edit venue tab.</p>}</Card></div>)}

@@ -69,7 +69,7 @@ export function OwnerEarningsPage() {
   const p = useQuery({ queryKey: ['owner-payouts'], queryFn: () => get<{ payouts: any[] }>('/owner/payouts'), enabled: tab === 'payouts' });
   return (
     <div><PageHeader title="Earnings" subtitle="Net of platform commission" />
-      <div className="mb-5 max-w-lg"><Tabs tabs={[{ id: 'summary', label: 'Summary' }, { id: 'transactions', label: 'Transactions' }, { id: 'payouts', label: 'Payouts' }]} value={tab} onChange={setTab} /></div>
+      <div className="mb-5 max-w-lg"><Tabs fit tabs={[{ id: 'summary', label: 'Summary' }, { id: 'transactions', label: 'Transactions' }, { id: 'payouts', label: 'Payouts' }]} value={tab} onChange={setTab} /></div>
       {tab === 'summary' && <QueryBoundary q={e}>{(d) => (
         <div className="space-y-5"><div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-4"><Stat label="Gross bookings" value={money(d.summary.gross)} /><Stat label="Commission" value={money(d.summary.commission)} /><Stat label="Net earnings" value={money(d.summary.net)} accent /><Stat label="Paid out" value={money(d.payouts.paid)} hint={`${money(d.payouts.pending)} pending`} /></div>
           <div className="grid gap-5 lg:grid-cols-2"><Card className="p-5"><h2 className="mb-3 text-2xl font-bold">By month</h2>{d.monthly.length === 0 ? <p className="text-sm text-muted">No earnings yet.</p> : <BarChart title="Net earnings per month" data={[...d.monthly].reverse()} valueKey="net" labelKey="month" />}</Card>

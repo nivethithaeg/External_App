@@ -65,7 +65,7 @@ export function OverviewPage() {
               {(d.trend ?? []).every((x: any) => !x.bookings) ? <p className="py-6 text-center text-sm text-muted">No bookings in the last 30 days yet.</p> : <BarChart title="Bookings per day, last 30 days" data={d.trend} valueKey="bookings" labelKey="period" height={180} currency={false} />}</Card>
             <div className="grid gap-5 lg:grid-cols-[2fr_1fr]">
               <Card className="space-y-3 p-5"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-2xl font-bold">Revenue overview</h2>
-                <div className="w-72"><Tabs tabs={[{ id: 'day', label: 'Daily' }, { id: 'week', label: 'Weekly' }, { id: 'month', label: 'Monthly' }, { id: 'year', label: 'Yearly' }]} value={range} onChange={setRange} /></div></div>
+                <div className="w-full sm:w-auto"><Tabs fit tabs={[{ id: 'day', label: 'Daily' }, { id: 'week', label: 'Weekly' }, { id: 'month', label: 'Monthly' }, { id: 'year', label: 'Yearly' }]} value={range} onChange={setRange} /></div></div>
                 {series.length === 0 ? <p className="py-10 text-center text-sm text-muted">No revenue recorded for this period yet. Only confirmed and completed paid bookings count.</p> : <BarChart title={`Your earnings, by ${range}`} data={series} valueKey="revenue" labelKey="period" height={200} />}</Card>
               <Card className="p-5"><h2 className="mb-3 text-2xl font-bold">Booking status</h2>
                 {total === 0 ? <p className="text-sm text-muted">No bookings yet.</p> : <ul className="space-y-3">{d.statusBreakdown.map((s: any) => (

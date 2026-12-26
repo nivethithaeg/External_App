@@ -80,7 +80,7 @@ export function HomeBooking() {
         <div className="col-span-2 sm:col-span-1 xl:col-span-1"><TimeInput label="From time" value={draft.from} onChange={(v) => setDraft({ ...draft, from: v })} /></div>
         <div className="col-span-2 sm:col-span-1 xl:col-span-1"><TimeInput label="To time" value={draft.to} onChange={(v) => setDraft({ ...draft, to: v })} /></div>
         <div className="col-span-2 flex flex-wrap items-center gap-3 sm:col-span-1"><Button type="submit" className="!py-2.5">Filter</Button>
-          {(draft.state || draft.city || draft.sport || draft.date || draft.from || draft.to || flt.state || flt.city || flt.sport || flt.date || flt.from || flt.to) && <button type="button" className="text-sm font-semibold text-[rgb(var(--brand-text))] underline" onClick={() => { setDraft({ state: '', city: '', sport: '', date: '', from: '', to: '' }); setFlt({ state: '', city: '', sport: '', date: '', from: '', to: '' }); setFErr(''); setVenueId(''); setAreaId(undefined); }}>Clear</button>}</div>
+          {(draft.state || draft.city || draft.sport || draft.date || draft.from || draft.to || flt.state || flt.city || flt.sport || flt.date || flt.from || flt.to) && <button type="button" className="text-sm font-semibold text-[rgb(var(--brand-text))]" onClick={() => { setDraft({ state: '', city: '', sport: '', date: '', from: '', to: '' }); setFlt({ state: '', city: '', sport: '', date: '', from: '', to: '' }); setFErr(''); setVenueId(''); setAreaId(undefined); }}>Clear</button>}</div>
         {fErr && <p role="alert" className="col-span-full text-sm text-danger">{fErr}</p>}
       </form>
       <section aria-label="Turfs" className="space-y-2">{list.isLoading ? <Loading /> : list.isError ? <ErrorBox error={list.error} retry={() => list.refetch()} /> : (list.data?.venues.length ?? 0) === 0
@@ -89,7 +89,7 @@ export function HomeBooking() {
           : <p className="text-sm text-muted">No turfs are open for booking yet.</p>)
         : (<><p className="text-sm text-muted">{list.data!.venues.length} turf{list.data!.venues.length === 1 ? '' : 's'}{flt.city || flt.sport || flt.date || flt.from || flt.to ? ' match your filters' : ''}. Choose one to see its playing areas.</p>
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{[...list.data!.venues].sort((x, y) => x.name.localeCompare(y.name)).map((x) => (
-            <li key={x.id}><button type="button" aria-pressed={venueId === x.id} onClick={() => { setVenueId(x.id); setAreaId(undefined); setTimeout(() => document.getElementById('home-areas')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 50); }}
+            <li key={x.id} className="min-w-0"><button type="button" aria-pressed={venueId === x.id} onClick={() => { setVenueId(x.id); setAreaId(undefined); setTimeout(() => document.getElementById('home-areas')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 50); }}
               className={`flex w-full items-center gap-3 rounded-2xl border p-3 text-left transition ${venueId === x.id ? 'border-brand bg-brand/10' : 'border-line hover:border-brand/60'}`}>
               <span className="h-16 w-20 shrink-0 overflow-hidden rounded-xl bg-surface2">{x.cover_image ? <img src={x.cover_image} alt="" className="h-full w-full object-cover" /> : null}</span>
               <span className="min-w-0 flex-1"><b className="block truncate text-base">{x.name}</b><span className="block truncate text-xs text-muted">{[x.address, x.city].filter(Boolean).join(', ')}</span>

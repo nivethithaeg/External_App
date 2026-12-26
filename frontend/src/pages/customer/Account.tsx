@@ -1,3 +1,4 @@
+import { PopSelect } from '../../components/PopSelect';
 import { TicketAttachmentList, TicketFilePicker, uploadTicketFiles } from '../../components/TicketAttachments';
 import { useMemo, useState, type FormEvent } from 'react';
 import { NotificationPreferences } from '../../components/NotificationPreferences';
@@ -35,7 +36,7 @@ export function BookingsPage() {
   return (
     <div>
       <PageHeader title="My bookings" subtitle="Your games, passes, receipts and refunds" />
-      <div className="mb-5 max-w-xl"><Tabs tabs={[{ id: 'all', label: 'All' }, { id: 'upcoming', label: 'Upcoming' }, { id: 'completed', label: 'Completed' }, { id: 'cancelled', label: 'Cancelled' }]} value={tab} onChange={(t) => { setTab(t); setPageNo(1); }} /></div>
+      <div className="mb-5 max-w-xl"><Tabs fit tabs={[{ id: 'all', label: 'All' }, { id: 'upcoming', label: 'Upcoming' }, { id: 'completed', label: 'Completed' }, { id: 'cancelled', label: 'Cancelled' }]} value={tab} onChange={(t) => { setTab(t); setPageNo(1); }} /></div>
       <Card className="mb-5 grid gap-3 p-4 sm:grid-cols-3 lg:grid-cols-6" aria-label="Filters">
         <Input label="From" type="date" value={f.from} onChange={(e) => setFilter('from', e.target.value)} /><Input label="To" type="date" value={f.to} onChange={(e) => setFilter('to', e.target.value)} />
         <Select label="Venue" value={f.venueId} onChange={(e) => setFilter('venueId', e.target.value)}><option value="">All venues</option>{venues.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Select>
@@ -426,7 +427,7 @@ export function TicketThread({ id, onClose, base, admin }: { id: string; onClose
           </section>); })()}
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); send.mutate(); }}>
           <Textarea label={admin ? "Reply (optional)" : "Reply"} value={msg} onChange={(e) => setMsg(e.target.value)} required={!admin} />
-          <div className="flex items-end justify-between gap-3">{admin ? <select aria-label="Set status" className="field !w-44" value={status} onChange={(e) => setStatus(e.target.value)}>{['open', 'in_progress', 'resolved', 'closed'].map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}</select> : <span />}<Button type="submit" loading={send.isPending}>{admin && !msg.trim() ? 'Update status' : 'Send'}</Button></div>
+          <div className="flex items-end justify-between gap-3">{admin ? <PopSelect wrapClassName="w-fit max-w-full" aria-label="Set status" className="field !w-44" value={status} onChange={(e) => setStatus(e.target.value)}>{['open', 'in_progress', 'resolved', 'closed'].map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}</PopSelect> : <span />}<Button type="submit" loading={send.isPending}>{admin && !msg.trim() ? 'Update status' : 'Send'}</Button></div>
         </form></div>)}
     </Modal>
   );

@@ -58,3 +58,6 @@ export async function downloadBlob(blob: Blob, filename: string) {
 
 /** How a customer paid, as Razorpay names it (upi, card, netbanking, wallet, emi...), in words people know. */
 export const payMethodLabel = (m?: string | null) => (!m ? '—' : ({ upi: 'UPI', card: 'Card', netbanking: 'Net banking', wallet: 'Wallet', emi: 'EMI', paylater: 'Pay later', cardless_emi: 'Cardless EMI', bank_transfer: 'Bank transfer', cash: 'Cash', offline: 'Offline' } as Record<string, string>)[m] ?? m.charAt(0).toUpperCase() + m.slice(1));
+
+/** The page's colour theme class, so a dialog drawn outside the page still uses the same palette. */
+export const themeClass = () => (typeof document === 'undefined' ? '' : document.querySelector('.admin-theme') ? 'admin-theme' : document.querySelector('.customer-theme') ? 'customer-theme' : '');

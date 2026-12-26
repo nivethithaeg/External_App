@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -7,6 +7,7 @@ vi.mock('../src/lib/api', async (orig) => { const real: any = await orig(); retu
 vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ user: { id: 'o1', role: 'owner' } }) }));
 import { MemoryRouter } from 'react-router-dom';
 import { AreasTab } from '../src/pages/owner/VenueEditor';
+import { Select } from '../src/components/ui';
 import { ToastProvider } from '../src/lib/toast';
 import * as api from '../src/lib/api';
 import { ConnectedToJusGo, JusgoGuard } from '../src/components/JusgoNotices';
@@ -60,6 +61,18 @@ describe('JusGo-managed venues (Partner API, "Show the JusGo notice in your app"
     sent.mockRestore(); put.mockRestore();
   });
 
+  it('a dropdown on a managed venue opens "Managed in JusGo", not its list; a free one opens its list', async () => {
+    const locked = vi.fn(), free = vi.fn();
+    wrap(<JusgoGuard venueId="v1" what="the price"><Select label="Sport" value="A" onChange={locked}><option>A</option><option>B</option></Select><div data-jusgo-free><Select label="Area" value="A" onChange={free}><option>A</option><option>B</option></Select></div></JusgoGuard>);
+    await screen.findByRole('note');
+    const tap = (l: string) => userEvent.click(screen.getByLabelText(l).parentElement!.querySelector('[data-pop-select]')!);
+    await tap('Area'); await userEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'B' }));
+    expect(free).toHaveBeenCalledTimes(1);
+    await tap('Sport');
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(locked).not.toHaveBeenCalled();
+  });
   it('a venue not managed in JusGo is edited as usual', async () => {
     const edit = vi.fn();
     wrap(<JusgoGuard venueId="v2" what="the price"><button onClick={edit}>Edit price</button></JusgoGuard>);
