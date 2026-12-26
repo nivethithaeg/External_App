@@ -232,8 +232,8 @@ h1, h2, h3 { @apply font-display tracking-tight; }
 /* sidebar: white, a lavender highlight with a brand bar instead of a solid purple pill */
 :root:not([data-theme='dark']) aside { background: rgb(var(--surface)); }
 :root:not([data-theme='dark']) .nav-pill { background: rgb(241 234 255); box-shadow: inset 3px 0 0 rgb(var(--brand)); }
-:root:not([data-theme='dark']) .fancy-nav aside nav a[aria-current='page'] { color: rgb(var(--brand-text)); box-shadow: none; }
-:root:not([data-theme='dark']) .fancy-nav aside nav a[aria-current='page'] .nav-ico { background: rgb(255 255 255); box-shadow: var(--shadow-xs); }
+:root:not([data-theme='dark']) .fancy-nav :is(aside, .drawer-panel) nav a[aria-current='page'] { color: rgb(var(--brand-text)); box-shadow: none; }
+:root:not([data-theme='dark']) .fancy-nav :is(aside, .drawer-panel) nav a[aria-current='page'] .nav-ico { background: rgb(255 255 255); box-shadow: var(--shadow-xs); }
 :root:not([data-theme='dark']) .fancy-nav aside nav a:not([aria-current='page']) { color: rgb(70 76 99); }
 :root:not([data-theme='dark']) .fancy-nav aside nav a:not([aria-current='page']):hover { transform: none; box-shadow: none; background: rgb(var(--surface2)); color: rgb(var(--ink)); }
 

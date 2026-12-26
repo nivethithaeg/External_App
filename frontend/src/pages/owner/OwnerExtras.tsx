@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiError, del, get, post } from '../../lib/api';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { apiError, get, post } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { useToast } from '../../lib/toast';
-import { Badge, Button, Card, Empty, Input, Modal, PageHeader, PasswordInput, QueryBoundary, Select, Table, Textarea } from '../../components/ui';
-import { cx, fmtDateTime, fmtRange, money, titleCase } from '../../lib/utils';
+import { Badge, Button, Card, Empty, Input, Modal, PageHeader, QueryBoundary, Select, Table, Textarea } from '../../components/ui';
+import { fmtDateTime, fmtRange, money, titleCase } from '../../lib/utils';
 
 /* ------------------------------------------------------------- Activity log */
 /** One plain sentence for an activity row: who did what, to what. Unknown actions fall back to their name. */
@@ -110,57 +109,6 @@ export function OwnerCloseAccountPage() {
         {error && <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
         <Button variant="danger" onClick={go} loading={close.isPending} disabled={confirmWord.trim().toUpperCase() !== 'DELETE'}>Delete my account</Button>
       </Card>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------- JusGo booking sync */
-/** The values the owner types into JusGo → Booking sync, and the API key that lets JusGo read this owner's venues and bookings. */
-export function OwnerSyncPage() {
-  const { toast } = useToast(); const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['owner-sync-key'], queryFn: () => get<{ key: { prefix: string; createdAt: string; lastUsedAt: string | null } | null; inbound?: { configured: boolean; lastPollAt: string | null; lastChanges: number; lastReconcileAt: string | null; lastError: string | null; lastErrorAt: string | null } }>('/owner/sync-key'), refetchInterval: 15_000 });
-  const [fresh, setFresh] = useState<string | null>(null); const [confirmNew, setConfirmNew] = useState(false);
-  const make = useMutation({ mutationFn: () => post<{ key: string }>('/owner/sync-key'), onSuccess: (r) => { setFresh(r.key); setConfirmNew(false); qc.invalidateQueries({ queryKey: ['owner-sync-key'] }); }, onError: (e) => toast(apiError(e), 'error') });
-  const remove = useMutation({ mutationFn: () => del('/owner/sync-key'), onSuccess: () => { setFresh(null); toast('Key removed. JusGo can no longer read your bookings.'); qc.invalidateQueries({ queryKey: ['owner-sync-key'] }); }, onError: (e) => toast(apiError(e), 'error') });
-  const copy = async (v: string) => { try { await navigator.clipboard.writeText(v); toast('Copied'); } catch { toast('Copy did not work. Select the text and copy it.', 'error'); } };
-  const ROWS: [string, string][] = [['API base URL', `${window.location.origin}/api`], ['Bookings path', '/playnx/bookings'], ['Venues path', '/playnx/venues'], ['Playing areas path', '/playnx/playing-areas'], ['Auth header', 'Authorization'], ['Header value', 'Bearer <API key>'], ['Check for changes', 'Every 10 seconds']];
-  const key = q.data?.key;
-  return (
-    <div className="max-w-3xl space-y-5">
-      <PageHeader title="JusGo sync" subtitle="Let JusGo read your PlaynX bookings, so a slot booked here is closed on JusGo too." />
-      <div role="note" className="space-y-1 rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm">
-        <p><b>Once you make a key, your approved venues are managed in JusGo:</b> venue details and photos, playing areas (courts), slots and opening hours, prices, blocked times, and switching a venue or court off or on are changed only in JusGo.</p>
-        <p className="text-muted">This is JusGo's rule for partner apps (JusGo Partner API, "Changes are made only in JusGo"). Those parts of PlaynX are read only with a <b>JusGo</b> badge; pressing Edit shows <b>Managed in JusGo</b> instead. What you change in JusGo shows up here by itself. This applies only to the venues and playing areas JusGo has connected: every other venue and playing area is yours to manage here, publishing and deactivating included, until JusGo connects it. Documents and PlaynX bookings always work here. Remove the key to manage them in PlaynX again.</p>
-      </div>
-      <Card className="space-y-3 p-5"><h2 className="text-xl font-bold">1. Fill these in on JusGo</h2>
-        <p className="text-sm text-muted">In JusGo, open <b>Booking sync</b> and enter these values.</p>
-        <dl className="divide-y divide-line rounded-xl border border-line">{ROWS.map(([k, v]) => (
-          // phone: the label on top, the value and its Copy button on one line under it (a long value wraps; the button never leaves the card)
-          <div key={k} className="grid gap-1.5 px-3 py-2.5 text-sm sm:flex sm:items-center sm:justify-between sm:gap-3"><dt className="text-muted">{k}</dt>
-            <dd className="flex min-w-0 items-center justify-between gap-2 sm:justify-end"><code className="min-w-0 break-all rounded bg-surface2 px-2 py-0.5">{v}</code>{!v.startsWith('Every') && <Button variant="ghost" className="shrink-0 !px-2 !py-1 text-xs" onClick={() => copy(v)} aria-label={`Copy ${k}`}>Copy</Button>}</dd></div>))}</dl>
-      </Card>
-      <Card className="space-y-3 p-5"><h2 className="text-xl font-bold">2. API key for JusGo</h2>
-        <QueryBoundary q={q}>{() => (<>
-          {fresh ? (<div role="status" className="space-y-2 rounded-xl border border-ok/40 bg-ok/10 p-3 text-sm">
-            <p><b>Your new key.</b> Copy it now and paste it into JusGo's <b>API key for JusGo</b> box. It is shown only this once.</p>
-            <div className="flex flex-wrap items-center gap-2"><code className="break-all rounded bg-surface px-2 py-1 font-mono">{fresh}</code><Button className="!py-1.5" onClick={() => copy(fresh)}>Copy key</Button></div></div>)
-            : key ? <p className="text-sm">A key is set up (starts with <code className="rounded bg-surface2 px-1">{key.prefix}…</code>), made {fmtDateTime(key.createdAt)}. {key.lastUsedAt ? <>JusGo last read your bookings {fmtDateTime(key.lastUsedAt)}.</> : 'JusGo has not used it yet.'}</p>
-            : <p className="text-sm text-muted">No key yet. Make one and paste it into JusGo. From then on, venue, court, slot, price and block changes are made in JusGo only.</p>}
-          <p className="text-xs text-muted">JusGo can only read your own venues and bookings with it, never change them. Each booking's customer name, mobile and price go to your JusGo calendar so you see them there; emails are never sent. Blocked times are not sent: block them in JusGo.</p>
-          {confirmNew ? (<div className="flex flex-wrap items-center gap-2 rounded-xl bg-warn/10 p-3 text-sm"><span>The old key stops working at once. You must paste the new one into JusGo.</span>
-            <Button loading={make.isPending} onClick={() => make.mutate()}>Make a new key</Button><Button variant="ghost" onClick={() => setConfirmNew(false)}>Cancel</Button></div>)
-            : <div className="flex flex-wrap gap-2"><Button loading={make.isPending} onClick={() => (key ? setConfirmNew(true) : make.mutate())}>{key ? 'Make a new key' : 'Make API key'}</Button>
-              {key && <Button variant="ghost" loading={remove.isPending} onClick={() => window.confirm('Remove the key? JusGo will stop seeing your PlaynX bookings.') && remove.mutate()}>Remove key</Button>}</div>}
-        </>)}</QueryBoundary>
-      </Card>
-      {q.data?.inbound && (() => { const s = q.data.inbound!; const ok = s.configured && !!s.lastPollAt && (!s.lastErrorAt || s.lastErrorAt < s.lastPollAt);
-        return (<Card className="space-y-2 p-5"><h2 className="text-xl font-bold">3. Changes made in JusGo</h2>
-          <p className="text-sm text-muted">What you change in JusGo shows up here by itself: venue and court details, opening hours, prices and blocked times. A slot booked in JusGo (walk-in, phone or another app) is closed here as <b>Booked on JusGo</b>. PlaynX checks JusGo every few seconds, and every minute compares all busy times.</p>
-          <p role="status" className={cx('rounded-xl px-3 py-2 text-sm', !s.configured ? 'bg-warn/10' : ok ? 'bg-ok/10' : 'bg-danger/10')}>
-            {!s.configured ? <>Not running: the JusGo API key is not set on the PlaynX server. Ask your PlaynX admin.</>
-              : ok ? <>Working. Last checked {fmtDateTime(s.lastPollAt!)}{s.lastReconcileAt ? <>; busy times compared {fmtDateTime(s.lastReconcileAt)}</> : null}.</>
-              : <>Not working{s.lastError ? <>: <code>{s.lastError}</code></> : ' yet'}{s.lastErrorAt ? <> ({fmtDateTime(s.lastErrorAt)})</> : null}.</>}</p>
-        </Card>); })()}
     </div>
   );
 }
