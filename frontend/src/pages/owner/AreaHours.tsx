@@ -1,3 +1,4 @@
+import { PopDate } from '../../components/PopDate';
 import { PopSelect } from '../../components/PopSelect';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -77,7 +78,7 @@ export function AreaHoursModal({ area, onClose, onSaved }: { area: any; onClose(
           {ex.length === 0 ? <p className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">No special dates.</p> : (
             <ul className="space-y-3">{ex.map((x, i) => (
               <li key={i} className="rounded-xl border border-line p-3"><div className="flex flex-wrap items-end gap-3">
-                <div><label className="field-label mb-1 block text-xs font-semibold uppercase tracking-wide text-muted" htmlFor={`ex-date-${i}`}>Date</label><input id={`ex-date-${i}`} type="date" className="field !w-44" value={x.date} onChange={(e) => setE(i, { date: e.target.value })} /></div>
+                <div><label className="field-label mb-1 block text-xs font-semibold uppercase tracking-wide text-muted" htmlFor={`ex-date-${i}`}>Date</label><PopDate wrapClassName="w-fit" id={`ex-date-${i}`} type="date" className="field !w-44" value={x.date} onChange={(e) => setE(i, { date: e.target.value })} /></div>
                 <Toggle label="Closed all day" checked={x.closed} onChange={(c) => setE(i, c ? { closed: true, open: '', close: '' } : { closed: false, ...DAYTIME })} />
                 {!x.closed && <Toggle label="24 hours" checked={isAllDay(x.open, x.close)} onChange={(on) => setE(i, on ? ALL_DAY : DAYTIME)} />}
                 {!x.closed && !isAllDay(x.open, x.close) && <div className="flex flex-wrap items-center gap-2"><TimeSelect12 label="Opens" value={x.open} onChange={(v) => setE(i, { open: v })} /><span className="text-muted">to</span><TimeSelect12 label="Closes" midnightEnd opens={x.open} value={x.close} onChange={(v) => setE(i, { close: v })} /></div>}

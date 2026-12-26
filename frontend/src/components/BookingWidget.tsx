@@ -1,3 +1,4 @@
+import { PopDate } from './PopDate';
 import { PopSelect } from './PopSelect';
 import { celebratePayment } from '../lib/paymentCelebration';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -238,7 +239,7 @@ export function BookingWidget({ venueId, venueName, areas, timezone = 'Asia/Kolk
         {(area?.images?.length ?? 0) > 0 && <ul className="col-span-2 flex gap-2 overflow-x-auto pb-1" aria-label={`Photos of ${area!.name}`}>{area!.images!.map((i, n) => <li key={i.id} className="shrink-0"><a href={i.url} target="_blank" rel="noreferrer"><img src={i.url} alt={`${area!.name} photo ${n + 1}`} loading="lazy" className="h-16 w-24 rounded-lg object-cover" /></a></li>)}</ul>}
         <div className="col-span-2"><Select label="Sport" value={sportId} onChange={(e) => setSportId(+e.target.value)}>{area.sports.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></div>
         <div className="col-span-2"><label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted" htmlFor="bk-date">Date</label>
-          <input id="bk-date" type="date" className="field" min={todayISO()} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></div>
+          <PopDate id="bk-date" type="date" className="field" min={todayISO()} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></div>
       </div>
 
       <div>

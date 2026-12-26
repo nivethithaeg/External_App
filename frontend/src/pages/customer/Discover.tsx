@@ -1,3 +1,4 @@
+import { PopDate } from '../../components/PopDate';
 import { useAutoSlide } from '../../components/PhotoSlider';
 import { useEffect, useState, type FormEvent } from 'react';
 import { CountUp, Reveal, SlidingTabs } from '../../components/Motion';
@@ -265,7 +266,7 @@ export function VenuesPage() {
                   <motion.button key={r.v} type="button" role="radio" aria-checked={on} whileTap={{ scale: 0.95 }} onClick={() => upd('minRating', on ? '' : r.v)} className={cx('flex items-center justify-center gap-1 rounded-xl border px-3 py-2.5 text-sm font-semibold transition-all duration-200', on ? 'border-[#7200FF] bg-[#7200FF]/10 text-ink shadow-[0_0_14px_rgb(255_101_0/.3)]' : 'border-line text-muted hover:border-[#7200FF]/50 hover:text-ink')}><span className="text-[#7200FF]" aria-hidden="true">★</span>{r.label}</motion.button>); })}</div>],
                 ['Amenities', <div key="a" className="grid grid-cols-2 gap-x-3">{(facilities.data?.facilities ?? []).map((f) => <FancyCheckbox key={f.id} label={f.name} checked={facList.has(String(f.id))} onChange={(on) => toggleFac(String(f.id), on)} />)}</div>],
                 ['Venue type', <FancySelect key="c" label="Type" value={draft.category} onChange={(v) => upd('category', v)} placeholder="Any type" options={[{ value: '', label: 'Any type' }, ...categoryOptions(draft.category).map((c) => ({ value: c, label: c }))]} />],
-                ['Availability', <div key="v" className="space-y-3"><div><label htmlFor="f-date" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted">Date</label><input id="f-date" type="date" min={todayISO()} className="field" value={draft.date} onChange={(e) => upd('date', e.target.value)} /></div>
+                ['Availability', <div key="v" className="space-y-3"><div><label htmlFor="f-date" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted">Date</label><PopDate id="f-date" type="date" min={todayISO()} className="field" value={draft.date} onChange={(e) => upd('date', e.target.value)} /></div>
                   <div><span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted">Available between</span><div className="flex flex-wrap items-center gap-2"><TimeInput ariaLabel="From time" value={draft.from} onChange={(v) => upd('from', v)} /><span className="text-sm text-muted">to</span><TimeInput ariaLabel="To time" value={draft.to} onChange={(v) => upd('to', v)} /></div></div></div>],
               ] as [string, React.ReactNode][]).map(([title, body]) => (
                 <motion.section key={title} aria-label={title} variants={{ h: { opacity: 0, y: 14 }, s: { opacity: 1, y: 0, transition: { duration: 0.3 } } }}>

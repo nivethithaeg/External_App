@@ -505,16 +505,20 @@ export function scheduleStatus(a: any): { label: string; warn: boolean } {
 function BlocksModal({ area, onClose }: { area: any; onClose(): void }) {
   const qc = useQueryClient(); const { toast } = useToast();
   const q = useQuery({ queryKey: ['blocks', area.id], queryFn: () => get<{ blocks: any[] }>(`/owner/areas/${area.id}/blocks`) });
-  const [f, setF] = useState({ start: '', end: '', reason: '' });
-  const add = useMutation({ mutationFn: () => post(`/owner/areas/${area.id}/blocks`, { startsAt: new Date(f.start).toISOString(), endsAt: new Date(f.end).toISOString(), reason: f.reason || undefined }),
-    onSuccess: () => { setF({ start: '', end: '', reason: '' }); qc.invalidateQueries({ queryKey: ['blocks', area.id] }); toast('Slot blocked'); },
+  const [f, setF] = useState({ startDate: '', startTime: '', endDate: '', endTime: '', reason: '' });
+  const from = `${f.startDate}T${f.startTime}`, to = `${f.endDate}T${f.endTime}`;
+  const add = useMutation({ mutationFn: () => post(`/owner/areas/${area.id}/blocks`, { startsAt: new Date(from).toISOString(), endsAt: new Date(to).toISOString(), reason: f.reason || undefined }),
+    onSuccess: () => { setF({ startDate: '', startTime: '', endDate: '', endTime: '', reason: '' }); qc.invalidateQueries({ queryKey: ['blocks', area.id] }); toast('Slot blocked'); },
     onError: (e: any) => toast(e?.response?.data?.error?.code === 'slot_unavailable' ? 'That time overlaps an existing booking or block' : apiError(e), 'error') });
   const rm = useMutation({ mutationFn: (id: string) => del(`/owner/blocks/${id}`), onSuccess: () => { qc.invalidateQueries({ queryKey: ['blocks', area.id] }); toast('Block removed'); }, onError: (e) => toast(apiError(e), 'error') });
   return (
     <Modal open onClose={onClose} title={`Block slots · ${area.name}`}>
-      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (new Date(f.end) <= new Date(f.start)) return toast('End must be after start', 'error'); add.mutate(); }}>
+      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!f.startDate || !f.startTime || !f.endDate || !f.endTime) return toast('Choose the date and time for both From and To', 'error'); if (new Date(to) <= new Date(from)) return toast('End must be after start', 'error'); add.mutate(); }}>
         <p className="text-xs text-muted">Times are in your device's timezone. Blocked time can't be booked by customers.</p>
-        <div className="grid grid-cols-2 gap-3"><Input label="From" type="datetime-local" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} required /><Input label="To" type="datetime-local" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} required /></div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Input label="From date" type="date" value={f.startDate} onChange={(e) => setF({ ...f, startDate: e.target.value, endDate: !f.endDate || f.endDate < e.target.value ? e.target.value : f.endDate })} required /><TimeInput label="From time" value={f.startTime} onChange={(v) => setF({ ...f, startTime: v })} />
+          <Input label="To date" type="date" min={f.startDate || undefined} value={f.endDate} onChange={(e) => setF({ ...f, endDate: e.target.value })} required /><TimeInput label="To time" value={f.endTime} onChange={(v) => setF({ ...f, endTime: v })} />
+        </div>
         <Input label="Reason" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} placeholder="Maintenance, private event…" /><Button type="submit" loading={add.isPending}>Block this time</Button></form>
       <h3 className="mb-2 mt-5 text-xl font-bold">Upcoming blocks</h3>
       {q.isLoading ? <Loading /> : q.isError ? <ErrorBox error={q.error} /> : q.data!.blocks.length === 0 ? <p className="text-sm text-muted">None.</p> : (

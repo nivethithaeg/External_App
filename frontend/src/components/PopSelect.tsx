@@ -35,8 +35,8 @@ export function PopSelect({ wrapClassName, children, ...p }: SelectHTMLAttribute
     if (cur) { el.scrollTop = cur.offsetTop - (el.clientHeight - cur.offsetHeight) / 2; cur.focus({ preventScroll: true }); }
     const away = (e: Event) => { if (!el.contains(e.target as Node)) setPop(null); };
     const gone = () => setPop(null);
-    document.addEventListener('pointerdown', away); window.addEventListener('scroll', away, true); window.addEventListener('resize', gone);
-    return () => { document.removeEventListener('pointerdown', away); window.removeEventListener('scroll', away, true); window.removeEventListener('resize', gone); };
+    window.addEventListener('scroll', away, true); window.addEventListener('resize', gone);
+    return () => { window.removeEventListener('scroll', away, true); window.removeEventListener('resize', gone); };
   }, [isOpen]);
   const key = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); close(true); return; }
@@ -52,11 +52,13 @@ export function PopSelect({ wrapClassName, children, ...p }: SelectHTMLAttribute
       {!p.disabled && <span aria-hidden="true" data-pop-select="" className="absolute inset-0 cursor-pointer" onClick={(e) => { e.preventDefault(); if (isOpen) close(); else open(); }} />}
       {pop && createPortal(
         <div className={themeClass()}>
+          {/* a tap outside closes only this, and does not reach the form or pop-up behind it */}
+          <div data-pop-away="" className="fixed inset-0 z-[84]" onClick={() => close()} />
           <div ref={list} role="listbox" aria-label={p['aria-label']} onKeyDown={key} style={pop.style}
             className="fixed z-[85] overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface p-1 text-ink shadow-[0_16px_40px_-12px_rgb(0_0_0/.55)]">
             {pop.rows.map((o, i) => { const on = o.value === sel.current?.value; return (
               <button key={i} type="button" role="option" aria-selected={on} disabled={o.disabled} onClick={() => pick(o.value)}
-                className={cx('block w-full rounded-lg px-3 py-2.5 text-left text-sm outline-none transition-colors hover:bg-brand/10 focus-visible:bg-brand/15 disabled:opacity-50', on && 'bg-brand font-semibold text-brand-ink hover:bg-brand focus-visible:bg-brand')}>{o.label}</button>); })}
+                className={cx('block w-full rounded-lg px-3 py-2.5 text-left text-sm outline-none transition-colors disabled:opacity-50', on ? 'bg-brand font-semibold text-brand-ink' : 'hover:bg-brand/10 focus-visible:bg-brand/15')}>{o.label}</button>); })}
           </div>
         </div>, document.body)}
     </span>

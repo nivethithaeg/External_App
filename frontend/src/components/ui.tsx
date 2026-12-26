@@ -5,6 +5,7 @@ import { memo, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, ty
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { cx, statusTone, themeClass, titleCase } from '../lib/utils';
 import { PopSelect } from './PopSelect';
+import { PopDate } from './PopDate';
 import { apiError } from '../lib/api';
 import { autoRules } from '../lib/inputRules';
 
@@ -70,7 +71,7 @@ export function Input({ label, error, hint, mandatory, filter, ...p }: InputHTML
   const soft = !error && !f.note && !!r.soft; error = error ?? (f.note || undefined) ?? (r.soft || undefined);
   const outerBlur = p.onBlur; // the caller's own handler, kept before ours replaces it
   p = { ...p, placeholder: r.placeholder, onChange: f.change, onBlur: (e) => { f.blur(); r.left(e.target.value); outerBlur?.(e); } };
-  return <Field label={label} error={error} soft={soft} hint={hint} mandatory={mandatory || p.required}>{(id) => <input id={id} aria-required={mandatory || p.required ? true : undefined} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} {...p} className={cx('field', error && 'border-danger', p.className)} />}</Field>;
+  return <Field label={label} error={error} soft={soft} hint={hint} mandatory={mandatory || p.required}>{(id) => { const Tag = p.type === 'date' ? PopDate : 'input'; return <Tag id={id} aria-required={mandatory || p.required ? true : undefined} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} {...p} className={cx('field', error && 'border-danger', p.className)} />; }}</Field>;
 }
 /** Password field with a Show/Hide toggle. The toggle is a real button, reachable by keyboard, and announces its state. */
 export function PasswordInput({ label, error, hint, mandatory, filter, ...p }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & { label: string; error?: string; hint?: string; mandatory?: boolean; filter?: InputFilter }) {

@@ -1,3 +1,4 @@
+import { PopDate } from '../../components/PopDate';
 import { PopSelect } from '../../components/PopSelect';
 import { TicketAttachmentList, TicketFilePicker, uploadTicketFiles } from '../../components/TicketAttachments';
 import { useMemo, useState, type FormEvent } from 'react';
@@ -85,7 +86,7 @@ function RescheduleDialog({ b, open, onClose, onDone }: { b: any; open: boolean;
       <div className="space-y-4 text-sm">
         <p className="rounded-xl bg-surface2 p-3"><b>Now:</b> {fmtRange(b.starts_at, b.ends_at, tz)}<br /><span className="text-muted">{b.venue_name} · {b.area_name} · {money(b.subtotal)} for this slot</span></p>
         <div><label htmlFor="rs-date" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted">New date</label>
-          <input id="rs-date" type="date" className="field" min={todayISO()} value={date} onChange={(e) => { setDate(e.target.value); setPick(null); }} /></div>
+          <PopDate id="rs-date" type="date" className="field" min={todayISO()} value={date} onChange={(e) => { setDate(e.target.value); setPick(null); }} /></div>
         {q.isLoading ? <Loading /> : q.isError ? <ErrorBox error={q.error} retry={() => q.refetch()} /> : same.length === 0 ? (
           <p className="rounded-xl bg-warn/10 p-3 text-warn">No free slots at the same price on {fmtDate(`${date}T12:00:00Z`)}. Try another date.</p>
         ) : (

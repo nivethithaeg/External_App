@@ -93,7 +93,7 @@ export function ConnectedToJusGo() {
   );
 }
 
-const EDITING = 'button, input, select, [data-pop-select], textarea, label, summary, [role="button"], [role="radio"], [role="switch"], [role="checkbox"], [role="tab"], [contenteditable="true"]';
+const EDITING = 'button, input, select, [data-pop-select], [data-pop-date], textarea, label, summary, [role="button"], [role="radio"], [role="switch"], [role="checkbox"], [role="tab"], [contenteditable="true"]';
 
 /**
  * Wraps the edit controls of a venue. When the venue is managed in JusGo, they are read only: a "Managed in JusGo" bar with the JusGo badge
